@@ -10,6 +10,8 @@ import {
 } from './sim/engine';
 import { answer, describe } from './sim/questions';
 import type { GameState, Presence, Report } from './sim/types';
+import okaforImg from './assets/okafor.jpg';
+import ownerImg from './assets/owner.jpg';
 import { dayLong, dayName, hhmm, money, stamp } from './ui/format';
 
 const SAVE_KEY = 'supermarket-game:save:v1';
@@ -43,19 +45,35 @@ function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); }
 
 // ---------- scene ----------
 const scene = new ShopScene($('scene'));
-(window as any).__shop = { get state() { return state; }, scene, now };
+(window as any).__shop = {
+  get state() { return state; }, scene, now,
+  // test hook: put a customer request at the till
+  ask(item: string) { state.questions = [{ id: state.nextQId++, kind: 'req', item, ts: now() }]; refresh(); },
+};
 
 function updateScene() {
   const t = now();
   const fill = state.shelves.map((pid) => (pid ? Math.min(1, okStock(state, pid) / PRODUCT_BY_ID[pid].goodDay) : 0));
   const boxes = state.lots.filter((l) => l.boxed).length;
   scene.update({
-    shelves: state.shelves, fill, dirt: state.dirt, garbage: state.garbage, boxes, hour: localHour(t), open: isOpenHour(t),
+    shelves: state.shelves, fill, dirt: state.dirt, garbage: state.garbage, boxes, shopName: state.shopName ?? 'Corner Shop', hour: new Date(t).getHours() + new Date(t).getMinutes() / 60, open: isOpenHour(t),
     perHour: isOpenHour(t) ? expectedCustomers(state, t, 'present', false) : 0,
   });
 }
 
 // ---------- HUD ----------
+const COIN = `<svg class="ico coin" viewBox="0 0 32 32"><ellipse cx="16" cy="22" rx="11" ry="5" fill="#b9791a"/><ellipse cx="16" cy="19" rx="11" ry="5" fill="#e8a92e"/><ellipse cx="16" cy="14" rx="11" ry="5" fill="#f6c453"/><ellipse cx="16" cy="12.5" rx="7.5" ry="3" fill="#ffe08a"/></svg>`;
+const BOLT = `<svg class="ico" viewBox="0 0 24 24" fill="#f6c453"><path d="M13.5 2 5 13.5h6L10 22l9-12h-6z"/></svg>`;
+const PERSON = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-4 3-6 7-6s7 2 7 6"/></svg>`;
+const ANS_ICONS = [
+  `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>`,
+  `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></svg>`,
+  `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>`,
+];
+const CHEV = `<svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`;
+const SILHOUETTE = `<div class="portrait sil"><svg viewBox="0 0 64 64"><circle cx="32" cy="24" r="11" fill="#7b88a8"/><path d="M10 62c0-14 10-20 22-20s22 6 22 20z" fill="#7b88a8"/></svg></div>`;
+const portrait = (who: string) => who === 'Ms. Okafor' ? `<img class="portrait" alt="Ms. Okafor" src="${okaforImg}">` : SILHOUETTE;
+const ownerPortrait = `<img class="portrait small" alt="You, the owner" src="${ownerImg}">`;
 function renderHud() {
   const t = now();
   regenEnergy(state, t);
@@ -64,9 +82,9 @@ function renderHud() {
   const od = overdraftDaysLeft(state, t);
   const hud = $('hud');
   hud.innerHTML = `
-    <div class="pill" id="p-cash"><div><small>Cash</small><span class="big ${state.cash < 0 ? 'neg' : ''}">${money(state.cash)}</span></div></div>
-    <div class="pill" id="p-clock" aria-label="Shop clock. Press and hold for skip ahead."><div><small>${dayLong(t)} · ${open ? 'Open' : 'Closed'}</small><span class="big">${hhmm(t)}</span></div></div>
-    <div class="pill" id="p-energy"><span>Energy ${e}/${ENERGY_MAX}</span><div class="bar"><i style="width:${(state.energy / ENERGY_MAX) * 100}%"></i></div><span>Rep ${Math.round(state.rep)}</span></div>
+    <div class="pill" id="p-cash">${COIN}<span class="big ${state.cash < 0 ? 'neg' : ''}">${money(state.cash, 0)}</span></div>
+    <div class="pill" id="p-energy" aria-label="Energy">${BOLT}<div class="bar"><i style="width:${(state.energy / ENERGY_MAX) * 100}%"></i></div><b>${e}/${ENERGY_MAX}</b></div>
+    <div class="chips"><div class="chip" id="p-clock" aria-label="Shop clock. Press and hold for skip ahead."><span class="dot ${open ? 'on' : ''}"></span>${dayName(t)} ${hhmm(t)} · ${open ? 'Open' : 'Closed'}</div><div class="chip">Reputation ${Math.round(state.rep)}</div></div>
     ${od !== null ? `<div class="banner red">Overdraft: ${od} day${od === 1 ? '' : 's'} left to get back above $0.</div>` : ''}`;
 }
 
@@ -117,21 +135,23 @@ function shopPanel(): string {
   const tot = dayTotals(state);
   let h = '';
   if (!state.opened) {
-    h += `<h2>Your shop is ready</h2><p>You are the owner, and the cashier. About 10 customers are waiting outside for the opening. Serve them yourself: it costs 2 energy.</p>
+    h += `<div class="qtop">${ownerPortrait}<div class="qbody"><div class="qwho">${PERSON} You, the owner and cashier</div><div class="bubble">About 10 customers are waiting outside for the opening. Serve them yourself: it costs 2 energy.</div></div></div>
+      <label class="muted" for="shopname">Name your shop (shown on the sign)</label>
+      <input id="shopname" maxlength="18" value="${(state.shopName ?? '').replace(/"/g, '')}" placeholder="Corner Shop" autocomplete="off">
       <button class="btn primary" data-act="open">Open the doors</button>`;
     return h;
   }
-  h += `<div class="kv"><span>${open ? `Open until ${CLOSE_HOUR}:00` : `Closed. Opens ${String(OPEN_HOUR).padStart(2, '0')}:00`}</span><b>${tot.sales > 0 ? 'Today ' + money(tot.sales) : 'No sales yet today'}</b></div>`;
   if (open && state.questions.length) {
     const q = state.questions[0];
     const v = describe(state, q);
-    h += `<div class="card"><div class="who">${v.who}${state.questions.length > 1 ? ` · ${state.questions.length - 1} more waiting` : ''}</div>
-      <div class="say">“${v.text}”</div>${v.answers.map((a, i) => `<button class="ans a${i}" data-act="ans:${q.id}:${i}">${a}</button>`).join('')}</div>`;
+    h += `<div class="qcard"><div class="qtop">${portrait(v.who)}<div class="qbody"><div class="qwho">${PERSON} ${v.who}${state.questions.length > 1 ? ` · ${state.questions.length - 1} more waiting` : ''}</div><div class="bubble">${v.text}</div></div></div>
+      ${v.answers.map((a, i) => `<button class="ans a${i}" data-act="ans:${q.id}:${i}">${ANS_ICONS[i]}<span>${a}</span>${CHEV}</button>`).join('')}</div>`;
   }
+  h += `<div class="kv"><span>${open ? `Open until ${CLOSE_HOUR}:00` : `Closed. Opens ${String(OPEN_HOUR).padStart(2, '0')}:00`}</span><b>${tot.sales > 0 ? 'Today ' + money(tot.sales) : 'No sales yet today'}</b></div>`;
   if (open) {
     const n = rushSize(state, t);
     h += canServe(state, t)
-      ? `<div class="card"><div class="say" style="font-size:16px">A queue is forming at the till: about ${n} customers.</div>
+      ? `<div class="card"><div class="qtop">${ownerPortrait}<div class="qbody"><div class="bubble">A queue is forming at the till: about ${n} customers.</div></div></div>
         <button class="btn primary" data-act="serve" ${state.energy < 2 ? 'disabled' : ''}>Serve the queue yourself · 2 energy</button>
         <div class="muted" style="margin-top:6px">Serving sells more this hour and you hear more from customers.</div></div>`
       : `<p>You already served this hour.</p>`;
@@ -355,7 +375,8 @@ document.addEventListener('click', (ev) => {
     case 'tab':
       if (tab === a && !collapsed) collapsed = true; else { tab = a as Tab; collapsed = false; }
       break;
-    case 'open': { const r = openingCrowd(state, t); if (r.ok) { scene.rush(Math.min(6, r.customers ?? 6)); } msg = r.msg; break; }
+    case 'open': {
+      { const inp = document.getElementById('shopname') as HTMLInputElement | null; state.shopName = (inp?.value || '').trim().slice(0, 18) || 'Corner Shop'; } const r = openingCrowd(state, t); if (r.ok) { scene.rush(Math.min(6, r.customers ?? 6)); } msg = r.msg; break; }
     case 'serve': { const r = serveRush(state, t); if (r.ok) scene.rush(Math.min(6, r.customers ?? 4)); msg = r.msg; break; }
     case 'clean': msg = cleanShop(state, t).msg; break;
     case 'garbage': msg = takeOutGarbage(state, t).msg; break;
@@ -403,6 +424,7 @@ bindClockPress();
   const steps = runClock(true); // everything since the last visit
   if (!steps && state.report) state.report = null;
   refresh();
+  if (isOpenHour(now())) scene.seedCustomers(3);
   setInterval(() => {
     const steps = runClock();
     if (toastUntil && Date.now() > toastUntil) hideToast();

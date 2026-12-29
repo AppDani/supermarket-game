@@ -113,6 +113,7 @@ export interface GameState {
   report: Report | null;
   servedHours: Record<number, true>;
   serveCount: number;
+  shopName?: string;
   leftoverQuestions?: number; // dropped at closing while you were present, reported next time
   starterNoteShown?: boolean;
   opened: boolean; // first visit crowd handled

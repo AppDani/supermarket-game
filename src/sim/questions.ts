@@ -8,7 +8,8 @@ export interface QuestionView { who: string; text: string; answers: string[] }
 const WHO = ['A regular', 'Someone in a hurry', 'A woman with a pram', 'A student', 'An older gentleman'];
 
 export function describe(s: GameState, q: Question): QuestionView {
-  const who = WHO[q.id % WHO.length];
+  const okafor = q.kind === 'req' && (q.item === 'lactosefree' || q.item === 'oat');
+  const who = okafor || q.id % 5 === 0 ? 'Ms. Okafor' : WHO[q.id % WHO.length];
   if (q.kind === 'fresh') {
     return {
       who, text: 'Is this bread from today?',
@@ -24,7 +25,7 @@ export function describe(s: GameState, q: Question): QuestionView {
   }
   const item = REQUEST_ITEMS.find((i) => i.id === q.item)!;
   return {
-    who, text: `Do you sell ${item.name}? I would buy it here every week.`,
+    who, text: `Do you have ${item.name}?`,
     answers: ['Not yet. I will try to get it.', 'Sorry, the shop is too small.', 'Try the shop across the street.'],
   };
 }

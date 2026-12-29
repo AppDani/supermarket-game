@@ -97,3 +97,35 @@ select option { color: #111; }
 .sheet h2 { margin: 0 0 4px; } .sheet .btn { width: 100%; margin-top: 8px; }
 
 .sticky { position: sticky; bottom: -14px; margin: 8px -14px -14px; padding: 8px 14px 14px; background: rgba(16,24,42,.96); border-top: 1px solid var(--glass-line); border-radius: 0 0 22px 22px; }
+
+/* ===== visual pass: frosted glass like the approved target ===== */
+:root { --glass: rgba(18, 28, 50, 0.62); --glass-line: rgba(255, 255, 255, 0.18); }
+.pill { border-radius: 26px; padding: 6px 18px; min-height: 52px; gap: 10px; box-shadow: 0 6px 22px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.12);
+  background: linear-gradient(180deg, rgba(40,52,82,.62), rgba(18,26,46,.62)); }
+#p-cash { flex: 0 0 auto; min-width: 148px; } #p-energy { flex: 1 1 0; min-height: 52px; }
+#p-cash .big { font-size: 22px; font-weight: 800; letter-spacing: .2px; }
+#p-energy b { font-size: 16px; font-weight: 800; }
+.ico { width: 28px; height: 28px; flex: none; } .ico.coin { width: 32px; height: 32px; } .ico.sm { width: 16px; height: 16px; } .ico.chev { width: 22px; height: 22px; opacity: .9; }
+.bar { height: 14px; border-radius: 8px; background: rgba(255,255,255,.14); } .bar > i { background: linear-gradient(90deg, #1fb59f, #6fe3c9); box-shadow: 0 0 10px rgba(47,184,162,.7); }
+.chips { flex: 1 1 100%; display: flex; gap: 8px; pointer-events: none; }
+.chip { pointer-events: auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 16px; border-radius: 24px; font-size: 14px; font-weight: 700;
+  background: rgba(18, 28, 50, .55); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid var(--glass-line); }
+.chip .dot { width: 9px; height: 9px; border-radius: 50%; background: #8791ab; } .chip .dot.on { background: #6fe3a0; box-shadow: 0 0 8px #6fe3a0; }
+#panel { border-radius: 26px; padding: 12px; background: linear-gradient(180deg, rgba(36,48,76,.66), rgba(14,22,42,.72)); box-shadow: 0 -8px 30px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.14); max-height: 42vh; }
+#tabs { border-radius: 26px; height: 62px; background: linear-gradient(180deg, rgba(24,34,58,.82), rgba(10,16,32,.9)); box-shadow: 0 6px 24px rgba(0,0,0,.4); }
+#tabs button + button { border-left: 1px solid rgba(255,255,255,.07); }
+.qcard { margin-bottom: 10px; }
+.qtop { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.portrait { width: 84px; height: 84px; border-radius: 20px; object-fit: cover; flex: none; border: 1px solid rgba(255,255,255,.25); box-shadow: 0 4px 14px rgba(0,0,0,.4); background: #1b2750; }
+.portrait.small { width: 60px; height: 60px; border-radius: 50%; } .portrait.sil { display: flex; align-items: flex-end; justify-content: center; overflow: hidden; background: linear-gradient(160deg, #3b4a78, #222c4e); }
+.portrait.sil svg { width: 80%; height: 80%; }
+.qbody { flex: 1; min-width: 0; } .qwho { color: var(--amber); font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 6px; margin: 0 0 6px 4px; }
+.bubble { background: rgba(8, 14, 30, .62); border: 1px solid rgba(255,255,255,.14); border-radius: 18px; padding: 10px 14px; font-size: 17px; font-weight: 700; line-height: 1.28; }
+.ans { display: flex; align-items: center; gap: 12px; min-height: 56px; border-radius: 18px; padding: 8px 14px; font-size: 16px; box-shadow: 0 5px 16px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.28); margin-top: 8px; }
+.ans span { flex: 1; line-height: 1.2; }
+.ans.a0 { background: linear-gradient(180deg, #f6b24a, #d9871c); color: #2a1804; }
+.ans.a1 { background: linear-gradient(180deg, #25a894, #167e6e); color: #fff; }
+.ans.a2 { background: linear-gradient(180deg, rgba(255,255,255,.2), rgba(255,255,255,.1)); color: #fff; }
+.card { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); border-radius: 18px; }
+#panel input { width: 100%; min-height: 48px; border-radius: 14px; border: 1px solid var(--glass-line); background: rgba(8,14,30,.6); color: var(--text); font-size: 17px; font-weight: 700; padding: 0 14px; margin: 6px 0 10px; -webkit-user-select: text; user-select: text; }
+.btn.primary { background: linear-gradient(180deg, #f6b24a, #d9871c); border-radius: 18px; min-height: 54px; font-size: 17px; }

@@ -3,8 +3,8 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 
-const GAME_URL = process.env.URL || 'http://localhost:5199/supermarket-game/';
-const OUT = process.env.OUT || new URL('../../playable-test-shots/', import.meta.url).pathname;
+const GAME_URL = process.env.URL || 'http://localhost:5199/supermarket-game/?q=high';
+const OUT = process.env.OUT || '/Users/danielarog/orca/workspaces/supermarket-game/playable-test-shots-v2/playthrough/';
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -103,7 +103,7 @@ await tab('Shop');
 // the shop idles for a few seconds: measure smoothness of the 3D scene
 await page.evaluate(() => { window.__shop.scene.frames = 0; window.__shop.scene.maxFrameMs = 0; });
 await page.waitForTimeout(4000);
-console.log('idle 4s', await page.evaluate(() => ({ frames: window.__shop.scene.frames, maxFrameMs: Math.round(window.__shop.scene.maxFrameMs) })));
+console.log('idle 4s', await page.evaluate(() => ({ frames: window.__shop.scene.frames, maxFrameMs: Math.round(window.__shop.scene.maxFrameMs), quality: window.__shop.scene.quality })));
 
 // let the day go by to closing time (skip 1 hour at a time) and plan the night
 console.log('before skip', await st());
@@ -112,7 +112,7 @@ for (let i = 0; i < 11; i++) {
   if (await page.locator('[data-act="reportClose"]').count()) { if (i === 10) await shot('report-closing-time'); await click('[data-act="reportClose"]'); }
 }
 await shot('night-closed-shop');
-console.log('CHECK closed shop: waiting questions =', await page.locator('.card .who').count(), '| toast text =', JSON.stringify(await page.locator('#toast').innerText()));
+console.log('CHECK closed shop: waiting questions =', await page.locator('.qcard').count(), '| toast text =', JSON.stringify(await page.locator('#toast').innerText()));
 await tab('Shelves');
 await page.selectOption('select[data-slot="4"]', 'coffee');
 await shot('night-shelf-plan');
