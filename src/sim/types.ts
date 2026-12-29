@@ -51,6 +51,9 @@ export interface Report {
   customers: number;
   lost: number;
   lostBoxed: number;
+  cogs: number; // cost of the goods that were sold
+  questionsLeft: number; // asked while away or unanswered at closing, then dropped
+  starterNote?: boolean;
   lostByPid: Record<string, number>;
   soldOut: SoldOut[];
   expired: { pid: string; qty: number; cost: number }[];
@@ -110,6 +113,8 @@ export interface GameState {
   report: Report | null;
   servedHours: Record<number, true>;
   serveCount: number;
+  leftoverQuestions?: number; // dropped at closing while you were present, reported next time
+  starterNoteShown?: boolean;
   opened: boolean; // first visit crowd handled
 }
 

@@ -193,23 +193,24 @@ function markSoldOut(s: GameState, R: Report | null, t: number, touched: Record<
 
 // ---------- questions ----------
 
-function makeQuestion(s: GameState, rng: () => number, t: number, R: Report | null) {
+function makeQuestion(s: GameState, rng: () => number, t: number, R: Report | null, queue = true) {
   const r = rng();
   const q: Question = { id: s.nextQId++, kind: 'req', ts: t };
   if (r < 0.3) {
     q.kind = 'fresh';
-    if (R) R.questions++;
+    if (R) R.questionsLeft++;
   } else if (r < 0.5) {
     q.kind = 'price';
     const onShelf = s.shelves.filter((x): x is string => !!x);
     q.pid = onShelf.length ? onShelf[Math.floor(rng() * onShelf.length)] : 'bread';
-    if (R) R.questions++;
+    if (R) R.questionsLeft++;
   } else {
     q.kind = 'req';
     q.item = REQUEST_ITEMS[Math.floor(rng() * REQUEST_ITEMS.length)].id;
     s.requests[q.item] = (s.requests[q.item] ?? 0) + 1; // requests are counted when heard
     if (R) R.requests[q.item] = (R.requests[q.item] ?? 0) + 1;
   }
+  if (!queue) return;
   s.questions.push(q);
   if (s.questions.length > 6) s.questions.shift();
 }
@@ -228,10 +229,11 @@ export function regenEnergy(s: GameState, ts: number) {
 function ensureReport(s: GameState, t: number): Report {
   if (!s.report) {
     s.report = {
-      fromTs: t, toTs: t, hours: 0, sales: 0, units: 0, customers: 0, lost: 0, lostBoxed: 0, lostByPid: {},
+      fromTs: t, toTs: t, hours: 0, sales: 0, units: 0, customers: 0, lost: 0, lostBoxed: 0, cogs: 0, questionsLeft: s.leftoverQuestions ?? 0, lostByPid: {},
       soldOut: [], expired: [], bills: [], interest: 0, requests: {}, questions: 0, deliveries: [],
       cashStart: s.cash, cashEnd: s.cash, repStart: s.rep, repEnd: s.rep, boxedHours: 0, notes: [],
     };
+    s.leftoverQuestions = 0;
   }
   return s.report;
 }
@@ -327,14 +329,22 @@ export function stepHour(s: GameState, presence: Presence): void {
     const shelfSold: Record<string, number> = {};
     // Deliveries sitting in boxes cost sales.
     if (R && s.lots.some((l) => l.boxed)) R.boxedHours++;
+    const cogsBefore = s.life.cogs;
     const res = sellBatch(s, n, rng, R, shelfSold);
     if (R) {
+      R.cogs += s.life.cogs - cogsBefore;
       R.sales += res.sales; R.units += res.units; R.customers += n; R.lost += res.lost; R.lostBoxed += res.lostBoxed;
     }
     markSoldOut(s, R, t, shelfSold);
     // Customers talk. Serving in person means you hear more.
     const pq = Math.min(0.6, n * 0.035 * (served ? 1.5 : 1));
-    if (rng() < pq) makeQuestion(s, rng, t, R);
+    if (rng() < pq) makeQuestion(s, rng, t, R, presence === 'present');
+  }
+
+  // Shop closes: questions nobody answered are dropped and go into the report.
+  if (h === CLOSE_HOUR - 1) {
+    if (R) R.questionsLeft += s.questions.length; else s.leftoverQuestions = (s.leftoverQuestions ?? 0) + s.questions.length;
+    s.questions = [];
   }
 
   // Close of day: reputation.
@@ -478,7 +488,7 @@ export function openingCrowd(s: GameState, now: number): ActionResult & { sales?
   const rng = mulberry32(hash(s.seed, 4242));
   const sold: Record<string, number> = {};
   const res = sellBatch(s, OPENING_CROWD, rng, null, sold);
-  makeQuestion(s, rng, now, null);
+  if (isOpenHour(now)) makeQuestion(s, rng, now, null);
   return { ok: true, msg: `${OPENING_CROWD} customers came in and spent $${res.sales.toFixed(2)}.`, sales: res.sales, customers: OPENING_CROWD };
 }
 

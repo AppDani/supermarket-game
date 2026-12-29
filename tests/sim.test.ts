@@ -159,3 +159,30 @@ describe('catch-up', () => {
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
   });
 });
+
+describe('report and questions', () => {
+  it('report carries the cost of goods sold, so profit can be shown', () => {
+    const s = newGame(8, at(2027, 1, 4, 7));
+    advance(s, at(2027, 1, 4, 21), 'away');
+    const r = s.report!;
+    expect(r.sales).toBeGreaterThan(300);
+    expect(r.cogs).toBeGreaterThan(100);
+    expect(r.cogs).toBeLessThan(r.sales);
+  });
+  it('questions are not queued while away; they are counted in the report', () => {
+    const s = newGame(8, at(2027, 1, 4, 7));
+    advance(s, at(2027, 1, 7, 7), 'away');
+    expect(s.questions.length).toBe(0);
+    expect(s.report!.questionsLeft).toBeGreaterThan(0);
+  });
+  it('live questions are dropped when the shop closes and reported next time', () => {
+    const s = newGame(8, at(2027, 1, 4, 7));
+    advance(s, at(2027, 1, 4, 20), 'present');
+    expect(s.questions.length).toBeGreaterThan(0);
+    advance(s, at(2027, 1, 4, 21), 'present');
+    expect(s.questions.length).toBe(0);
+    expect(s.leftoverQuestions).toBeGreaterThan(0);
+    advance(s, at(2027, 1, 4, 23), 'away');
+    expect(s.report!.questionsLeft).toBeGreaterThanOrEqual(1);
+  });
+});

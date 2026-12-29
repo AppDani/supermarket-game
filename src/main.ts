@@ -20,6 +20,7 @@ let tab: Tab = 'shop';
 let collapsed = false;
 let draft: Record<string, number> = {};
 let toastTimer = 0;
+let toastUntil = 0;
 let lastTick = Date.now();
 let pendingReport: Report | null = null;
 let overlay: 'none' | 'report' | 'skip' | 'bankrupt' = 'none';
@@ -93,7 +94,7 @@ const TAB_NAMES: Record<Tab, string> = { shop: 'Shop', shelves: 'Shelves', order
 
 function renderTabs() {
   const badge: Partial<Record<Tab, number>> = {
-    shop: state.questions.length + state.lots.filter((l) => l.boxed).map((l) => l.orderId).filter((v, i, a) => a.indexOf(v) === i).length,
+    shop: (isOpenHour(now()) ? state.questions.length : 0) + state.lots.filter((l) => l.boxed).map((l) => l.orderId).filter((v, i, a) => a.indexOf(v) === i).length,
   };
   $('tabs').innerHTML = (['shop', 'shelves', 'orders', 'money'] as Tab[]).map((k) =>
     `<button data-act="tab:${k}" class="${tab === k && !collapsed ? 'on' : ''}" aria-label="${TAB_NAMES[k]}"><svg viewBox="0 0 24 24">${ICONS[k]}</svg>${TAB_NAMES[k]}${badge[k] ? `<span class="dot">${badge[k]}</span>` : ''}</button>`).join('');
@@ -121,7 +122,7 @@ function shopPanel(): string {
     return h;
   }
   h += `<div class="kv"><span>${open ? `Open until ${CLOSE_HOUR}:00` : `Closed. Opens ${String(OPEN_HOUR).padStart(2, '0')}:00`}</span><b>${tot.sales > 0 ? 'Today ' + money(tot.sales) : 'No sales yet today'}</b></div>`;
-  if (state.questions.length) {
+  if (open && state.questions.length) {
     const q = state.questions[0];
     const v = describe(state, q);
     h += `<div class="card"><div class="who">${v.who}${state.questions.length > 1 ? ` · ${state.questions.length - 1} more waiting` : ''}</div>
@@ -238,6 +239,8 @@ function reportHtml(r: Report): string {
   let h = `<div class="receipt"><h1>WHILE YOU WERE AWAY</h1><div class="c">${stamp(r.fromTs)} → ${stamp(r.toTs)}</div><div class="c">${r.hours} hours · ${(r.hours / 24).toFixed(1)} days</div><hr>`;
   h += ln('Customers', String(r.customers)) + ln('Items sold', String(r.units)) + ln('SALES', money(r.sales), 'big');
   h += '<hr>';
+  const soldPids = new Set(r.soldOut.map((x) => x.pid));
+  const emptyAll = Object.keys(r.lostByPid).filter((pid) => !soldPids.has(pid)).map((pid) => PRODUCT_BY_ID[pid].name);
   if (r.soldOut.length) {
     h += `<div class="warn">SOLD OUT</div>`;
     const seen = new Set<string>();
@@ -246,7 +249,9 @@ function reportHtml(r: Report): string {
       if (seen.has(key)) continue; seen.add(key);
       h += ln(`${PRODUCT_BY_ID[s.pid].name} ran out ${dayName(s.at)} ~${hhmm(s.at + HOUR_MS)}`, '', 'warn');
     }
-  } else h += `<div>Nothing sold out.</div>`;
+  }
+  if (emptyAll.length) h += `<div class="warn">Empty all day: ${emptyAll.join(', ')}</div>`;
+  if (!r.soldOut.length && !emptyAll.length) h += `<div>Nothing sold out.</div>`;
   if (lost > 0) {
     h += ln('LOST SALES', '-' + money(lost), 'loss big');
     const top = Object.entries(r.lostByPid).sort((a, b) => b[1] - a[1]).slice(0, 3);
@@ -269,13 +274,24 @@ function reportHtml(r: Report): string {
   h += '<hr>';
   const reqs = Object.entries(r.requests);
   h += `<div>CUSTOMERS SAID</div>`;
-  if (!reqs.length && !r.questions) h += `<div class="note">Nobody said much.</div>`;
+  if (!reqs.length && !r.questionsLeft) h += `<div class="note">Nobody said much.</div>`;
   for (const [id, n] of reqs) h += ln(`Asked for ${REQUEST_ITEMS.find((x) => x.id === id)!.name}`, `×${n}`);
-  if (r.questions) h += ln('Questions waiting at the till', String(Math.min(state.questions.length, r.questions + reqs.length)));
+  if (r.questionsLeft) h += ln('Questions left at the till', String(r.questionsLeft));
   if (r.deliveries.length) h += `<div class="warn" style="margin-top:6px">${r.deliveries.length} deliver${r.deliveries.length === 1 ? 'y' : 'ies'} arrived in boxes.</div>`;
   h += '<hr>';
   const d = r.cashEnd - r.cashStart;
-  h += ln('Cash before', money(r.cashStart)) + ln('Cash now', money(r.cashEnd), 'big') + ln('Change', (d >= 0 ? '+' : '') + money(d), d < 0 ? 'loss' : '');
+  const wasteCost = r.expired.reduce((a, e) => a + e.cost, 0);
+  const billsTotal = r.bills.reduce((a, b) => a + b.amount, 0);
+  const profit = r.sales - r.cogs - wasteCost - billsTotal - r.interest;
+  h += `<div>PROFIT</div>` + ln('Sales', money(r.sales)) + ln('Goods sold (what they cost you)', '-' + money(r.cogs), 'loss');
+  if (wasteCost > 0) h += ln('Goods thrown out', '-' + money(wasteCost), 'loss');
+  if (billsTotal > 0) h += ln('Bills', '-' + money(billsTotal));
+  if (r.interest > 0) h += ln('Interest', '-' + money(r.interest), 'loss');
+  h += ln('PROFIT', money(profit), 'big' + (profit < 0 ? ' loss' : ''));
+  if (r.starterNote) h += `<div class="note">Your starter stock was a gift; it still counts as cost.</div>`;
+  h += '<hr>';
+  h += `<div>CASH</div>` + ln('Cash before', money(r.cashStart)) + ln('Cash now', money(r.cashEnd), 'big') + ln('Cash change', (d >= 0 ? '+' : '') + money(d), d < 0 ? 'loss' : '');
+  h += `<div class="note">Cash and profit differ: stock is paid for when you order, but counts as cost only when sold.</div>`;
   if (Math.round(r.repEnd) !== Math.round(r.repStart)) h += ln('Reputation', `${Math.round(r.repStart)} → ${Math.round(r.repEnd)}`);
   for (const n of r.notes.slice(-3)) h += `<div class="note">${n}</div>`;
   h += `<button class="btn primary" data-act="reportClose">Back to the shop</button></div>`;
@@ -295,13 +311,15 @@ function bankruptHtml(): string {
 }
 
 // ---------- events ----------
+function hideToast() { const t = $('toast'); t.classList.remove('show'); t.textContent = ''; toastUntil = 0; }
 function flash(msg: string) {
   const t = $('toast');
   t.textContent = msg;
   t.style.bottom = `${$('panel').offsetHeight + 84}px`;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => t.classList.remove('show'), 3500);
+  toastUntil = Date.now() + 3500;
+  toastTimer = window.setTimeout(hideToast, 3500);
 }
 
 function refresh() { renderHud(); renderTabs(); renderPanel(); renderOverlay(); updateScene(); save(); }
@@ -311,8 +329,8 @@ function afterAdvance(presence: Presence, steps: number) {
   if (state.bankrupt) { overlay = 'bankrupt'; }
   else if (presence === 'away' && state.report) {
     const r = state.report;
-    const worth = r.sales > 0 || r.lost > 0 || r.expired.length || r.bills.length || r.deliveries.length || r.questions || Object.keys(r.requests).length || r.hours >= 3;
-    if (worth) { pendingReport = r; overlay = 'report'; }
+    const worth = r.sales > 0 || r.lost > 0 || r.expired.length || r.bills.length || r.deliveries.length || r.questionsLeft || Object.keys(r.requests).length || r.hours >= 3;
+    if (worth) { r.starterNote = !state.starterNoteShown; state.starterNoteShown = true; pendingReport = r; overlay = 'report'; }
     state.report = null;
   } else state.report = null;
 }
@@ -356,6 +374,7 @@ document.addEventListener('click', (ev) => {
       state.skipMs += Number(a) * HOUR_MS;
       overlay = 'none';
       lastTick = Date.now();
+      hideToast();
       runClock(true);
       break;
     }
@@ -380,11 +399,13 @@ window.addEventListener('pagehide', save);
 // ---------- boot ----------
 bindClockPress();
 (function boot() {
+  hideToast();
   const steps = runClock(true); // everything since the last visit
   if (!steps && state.report) state.report = null;
   refresh();
   setInterval(() => {
     const steps = runClock();
+    if (toastUntil && Date.now() > toastUntil) hideToast();
     renderHud();
     if (steps) { renderTabs(); renderPanel(); renderOverlay(); updateScene(); save(); }
   }, 1000);

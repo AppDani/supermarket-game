@@ -112,6 +112,7 @@ for (let i = 0; i < 11; i++) {
   if (await page.locator('[data-act="reportClose"]').count()) { if (i === 10) await shot('report-closing-time'); await click('[data-act="reportClose"]'); }
 }
 await shot('night-closed-shop');
+console.log('CHECK closed shop: waiting questions =', await page.locator('.card .who').count(), '| toast text =', JSON.stringify(await page.locator('#toast').innerText()));
 await tab('Shelves');
 await page.selectOption('select[data-slot="4"]', 'coffee');
 await shot('night-shelf-plan');
