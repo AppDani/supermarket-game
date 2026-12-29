@@ -88,26 +88,34 @@ const SHIRTS = [0xd1553f, 0x3f7fd1, 0x7a5fc4, 0xe0a13a, 0x3aa59a, 0xc2548a];
 const SKINS = [0xe8b894, 0xc98d63, 0x8d5a3b, 0xf2cfae];
 const HAIRS = [0x2a2018, 0x5a3a22, 0x1c1c24, 0x9a7a4a];
 
-function makePerson(shirt: number, skin: number, hair: number, o: { apron?: boolean; bun?: boolean; bag?: boolean; pants?: number } = {}): THREE.Group {
+type PersonOpts = { apron?: boolean; bun?: boolean; bag?: 'tote' | 'backpack' | 'basket'; cap?: number; ponytail?: boolean; pants?: number; jacket?: number; trim?: number };
+function makePerson(shirt: number, skin: number, hair: number, o: PersonOpts = {}): THREE.Group {
   const s = new Static();
   const pants = o.pants ?? 0x35405c;
-  // rounded low-poly figure: capsule body, sphere head
-  const cap = (r: number, l: number, color: number, x: number, y: number, z: number, rx = 0, rz = 0) => {
+  // rounded low-poly figure: round head, tapered body, legs with shoes, arms with hands, optional bag or cap
+  const cap = (r: number, l: number, color: number, x: number, y: number, z: number, rx = 0, rz = 0, sx = 1) => {
     const g = new THREE.CapsuleGeometry(r, l, 3, 8);
-    g.rotateX(rx); g.rotateZ(rz);
+    g.scale(sx, 1, 1); g.rotateX(rx); g.rotateZ(rz);
     s.add(g, color, x, y, z, 0, { rough: 0.6 });
   };
-  cap(0.075, 0.28, pants, -0.085, 0.27, 0);
-  cap(0.075, 0.28, pants, 0.085, 0.27, 0);
-  cap(0.19, 0.32, shirt, 0, 0.82, 0);
-  cap(0.055, 0.3, shirt, -0.26, 0.8, 0.02, 0, 0.12);
-  cap(0.055, 0.3, shirt, 0.26, 0.8, 0.02, 0, -0.12);
-  s.sphere(0.052, skin, -0.29, 0.62, 0.02); s.sphere(0.052, skin, 0.29, 0.62, 0.02);
-  s.sphere(0.165, skin, 0, 1.3, 0);
-  s.sphere(0.175, hair, 0, 1.34, -0.025, 0.9);
-  if (o.bun) s.sphere(0.075, hair, 0, 1.48, -0.1);
-  if (o.apron) { s.box(0.3, 0.42, 0.05, 0x2f8f5b, 0, 0.72, 0.19, 0, { rough: 0.8 }); s.box(0.34, 0.05, 0.05, 0x2f8f5b, 0, 0.98, 0.15); }
-  if (o.bag) s.box(0.2, 0.26, 0.1, 0xb98a5e, 0.3, 0.45, 0.1);
+  cap(0.08, 0.26, pants, -0.09, 0.3, 0); cap(0.08, 0.26, pants, 0.09, 0.3, 0);
+  s.box(0.13, 0.07, 0.22, 0xf2f2f0, -0.09, 0.04, 0.04); s.box(0.13, 0.07, 0.22, 0xf2f2f0, 0.09, 0.04, 0.04); // shoes
+  s.add(new THREE.CylinderGeometry(0.17, 0.2, 0.2, 10), pants, 0, 0.58, 0, 0, { rough: 0.6 });                 // hips
+  s.add(new THREE.CylinderGeometry(0.2, 0.17, 0.42, 10), o.jacket ?? shirt, 0, 0.88, 0, 0, { rough: 0.6 });      // torso (tapered)
+  if (o.jacket !== undefined) s.box(0.1, 0.36, 0.02, shirt, 0, 0.88, 0.2);                                       // shirt showing under a jacket
+  s.add(new THREE.CylinderGeometry(0.06, 0.07, 0.08, 8), skin, 0, 1.12, 0);                                      // neck
+  cap(0.06, 0.28, o.jacket ?? shirt, -0.27, 0.85, 0.04, 0.35, 0.12); cap(0.06, 0.28, o.jacket ?? shirt, 0.27, 0.85, 0.04, 0.35, -0.12); // arms swing forward
+  s.sphere(0.055, skin, -0.3, 0.68, 0.14); s.sphere(0.055, skin, 0.3, 0.68, 0.14);                              // hands
+  s.sphere(0.19, skin, 0, 1.3, 0, 1.03);                                                                          // head
+  s.sphere(0.2, hair, 0, 1.35, -0.03, 0.88);                                                                      // hair
+  s.sphere(0.022, 0x2a2018, -0.07, 1.31, 0.17); s.sphere(0.022, 0x2a2018, 0.07, 1.31, 0.17);                    // eyes
+  if (o.bun) s.sphere(0.085, hair, 0, 1.5, -0.1);
+  if (o.ponytail) { cap(0.05, 0.2, hair, 0, 1.2, -0.2, 0.5); }
+  if (o.cap !== undefined) { s.add(new THREE.CylinderGeometry(0.2, 0.21, 0.1, 12), o.cap, 0, 1.45, -0.01, 0, { rough: 0.7 }); s.box(0.26, 0.03, 0.14, o.cap, 0, 1.42, 0.2); }
+  if (o.apron) { s.box(0.34, 0.5, 0.05, 0x2f8f5b, 0, 0.78, 0.2, 0, { rough: 0.8 }); s.box(0.4, 0.06, 0.06, 0x2f8f5b, 0, 0.62, 0.17); s.box(0.12, 0.1, 0.02, 0x266f48, 0, 0.84, 0.24); }
+  if (o.bag === 'tote') { s.box(0.22, 0.28, 0.08, o.trim ?? 0xe0b070, 0.34, 0.5, 0.1); s.box(0.03, 0.2, 0.03, o.trim ?? 0xe0b070, 0.34, 0.7, 0.1); }
+  if (o.bag === 'backpack') s.box(0.28, 0.36, 0.14, o.trim ?? 0x3b6ea8, 0, 0.9, -0.24);
+  if (o.bag === 'basket') { s.box(0.26, 0.14, 0.18, 0xd8423a, 0.34, 0.5, 0.14); s.box(0.03, 0.2, 0.03, 0xd8423a, 0.34, 0.65, 0.14); }
   const g = new THREE.Group();
   s.build(g);
   return g;
@@ -125,8 +133,8 @@ const LOOKS: { h: number; bg: number; sky: number; gnd: number; hemi: number; su
   { h: 5.5, bg: 0x0e1630, sky: 0x5f78b8, gnd: 0x3a3340, hemi: 0.6, sun: 0x9db4ff, sunI: 0.4, exp: 1.0, led: 1.3, halo: 0.9, env: 0.3, fog: 0x0e1630 },
   { h: 8, bg: 0x6f9fd0, sky: 0xdbeaff, gnd: 0xe8dccb, hemi: 1.0, sun: 0xfff1d8, sunI: 1.9, exp: 1.0, led: 0.35, halo: 0.2, env: 0.7, fog: 0x8fb4da },
   { h: 15.5, bg: 0x6f9fd0, sky: 0xdbeaff, gnd: 0xe8dccb, hemi: 1.0, sun: 0xfff1d8, sunI: 1.9, exp: 1.0, led: 0.35, halo: 0.2, env: 0.7, fog: 0x8fb4da },
-  { h: 17.7, bg: 0x1d2a4d, sky: 0x6f84c0, gnd: 0xc89a6a, hemi: 0.4, sun: 0xffc690, sunI: 0.9, exp: 1.0, led: 1.2, halo: 0.9, env: 0.45, fog: 0x1d2a4d },
-  { h: 19.5, bg: 0x111a36, sky: 0x6479b8, gnd: 0x9a7f66, hemi: 0.45, sun: 0xffb98a, sunI: 0.8, exp: 1.0, led: 1.4, halo: 1.0, env: 0.35, fog: 0x111a36 },
+  { h: 17.7, bg: 0x1d2a4d, sky: 0x9a86b0, gnd: 0xe0a870, hemi: 0.5, sun: 0xffb070, sunI: 0.85, exp: 1.2, led: 1.5, halo: 1.0, env: 0.3, fog: 0x1d2a4d },
+  { h: 19.5, bg: 0x111a36, sky: 0x8878a8, gnd: 0xc08a58, hemi: 0.45, sun: 0xffa868, sunI: 0.7, exp: 1.2, led: 1.6, halo: 1.0, env: 0.28, fog: 0x111a36 },
   { h: 21.5, bg: 0x0a1020, sky: 0x5a6fb0, gnd: 0x3a3340, hemi: 0.55, sun: 0x8fa8ff, sunI: 0.35, exp: 1.0, led: 1.4, halo: 1.0, env: 0.25, fog: 0x0a1020 },
   { h: 24, bg: 0x0a1020, sky: 0x5a6fb0, gnd: 0x3a3340, hemi: 0.55, sun: 0x8fa8ff, sunI: 0.35, exp: 1.0, led: 1.4, halo: 1.0, env: 0.25, fog: 0x0a1020 },
 ];
@@ -142,6 +150,7 @@ const SLOT_DEFS: { x: number; z: number; rot: number; w: number; h: number; tier
   { x: -2.2, z: 2.7, rot: 0, w: 2.2, h: 1.35, tiers: 3, depth: 0.8 },
 ];
 const MAX_PACKS = 8 * 14 * 4 + 64;
+const PACK_HUES = [0.0, 0.06, 0.12, 0.16, 0.33, 0.48, 0.58, 0.72, 0.9];
 const QUEUE = (k: number) => new THREE.Vector3(3.5 - k * 0.55, 0, -0.55);
 const PAY = new THREE.Vector3(3.2, 0, -0.9);
 
@@ -200,14 +209,14 @@ export class ShopScene {
     this.scene.fog = new THREE.Fog(0x111a36, 40, 90);
 
     this.camera = new THREE.PerspectiveCamera(46, 1, 0.5, 160);
-    this.camera.position.set(12.5, 19, 23.5);
+    this.camera.position.set(10.4, 16.2, 21.4);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(0, 0.5, 0.3);
+    this.controls.target.set(-1.3, 0.5, 1.4);
     this.controls.enablePan = false;
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
     this.controls.rotateSpeed = 0.7;
-    this.controls.minDistance = 11;
+    this.controls.minDistance = 10;
     this.controls.maxDistance = 46;
     this.controls.minPolarAngle = 0.35;
     this.controls.maxPolarAngle = 1.15;
@@ -231,7 +240,7 @@ export class ShopScene {
     this.renderer.domElement.style.width = w + 'px';
     this.renderer.domElement.style.height = h + 'px';
     this.camera.aspect = w / h;
-    this.camera.setViewOffset(w, h, 0, (this.inset - 150) * 0.5, w, h);
+    this.camera.setViewOffset(w, h, 0, (this.inset - 230) * 0.5, w, h);
     this.camera.updateProjectionMatrix();
   }
 
@@ -251,8 +260,8 @@ export class ShopScene {
     for (const [x, z, c] of [[-2.8, -1.5, 0xffd7a0], [2.8, -1.2, 0xffd7a0], [-2.5, 2.2, 0xffd7a0], [1.2, 2.5, 0xffd7a0]] as const) {
       const l = new THREE.PointLight(0xffc98a, 11, 8.5, 1.7); l.position.set(x, 2.7, z); sc.add(l); this.lights.push(l);
     }
-    this.amberOutside = new THREE.PointLight(0xffa850, 6, 9, 1.8);
-    this.amberOutside.position.set(0, 1.6, 6.6); sc.add(this.amberOutside);
+    this.amberOutside = new THREE.PointLight(0xffa040, 12, 10, 1.6);
+    this.amberOutside.position.set(-1, 1.2, 5.6); sc.add(this.amberOutside);
     const fridgeLight = new THREE.PointLight(0x8fe8ff, 5, 4.5, 1.8); fridgeLight.position.set(-3.6, 1.4, 2.0); sc.add(fridgeLight);
 
     const halo = glowTex();
@@ -266,28 +275,30 @@ export class ShopScene {
     S.box(120, 0.1, 120, 0x1a2342, 0, -0.45, 0, 0, { rough: 0.95 });
     const road = new THREE.Mesh(new THREE.PlaneGeometry(120, 6), new THREE.MeshStandardMaterial({ color: 0x20294a, roughness: 0.8 }));
     road.rotation.x = -Math.PI / 2; road.position.set(0, -0.38, 13.5); road.receiveShadow = true; sc.add(road);
-    const pavTex = tileTex('#6d7694', '#76809e', '#59627e'); pavTex.repeat.set(7, 2.5);
+    const pavTex = tileTex('#7a7488', '#847d92', '#5f5a70'); pavTex.repeat.set(7, 2.5);
     const pav = new THREE.Mesh(new THREE.BoxGeometry(18, 0.3, 5), new THREE.MeshStandardMaterial({ map: pavTex, roughness: 0.55, metalness: 0.05 }));
     pav.position.set(0, -0.2, 6.8); pav.receiveShadow = true; sc.add(pav);
-    const floorTex = tileTex('#d9cdb8', '#d1c4ac', '#b9a98e'); floorTex.repeat.set(10, 8);
+    const floorTex = tileTex('#dcc29a', '#d3b78c', '#b8996c'); floorTex.repeat.set(10, 8);
     const floor = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.3, 8.4), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.28, metalness: 0.04 }));
     floor.position.set(0, -0.15, 0); floor.receiveShadow = true; sc.add(floor);
     // amber glow spilling on the pavement
-    const spill = new THREE.Mesh(new THREE.PlaneGeometry(14, 5), new THREE.MeshBasicMaterial({ map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.3, toneMapped: false }));
+    const spill = new THREE.Mesh(new THREE.PlaneGeometry(14, 5), new THREE.MeshBasicMaterial({ map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.6, toneMapped: false }));
     spill.rotation.x = -Math.PI / 2; spill.position.set(0, 0.02, 6.6); sc.add(spill); this.halos.push(spill as unknown as THREE.Sprite);
-    spill.userData.base = 0.3;
+    spill.userData.base = 0.6;
+    const spill2 = new THREE.Mesh(new THREE.PlaneGeometry(11, 2.2), new THREE.MeshBasicMaterial({ map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.9, toneMapped: false }));
+    spill2.rotation.x = -Math.PI / 2; spill2.position.set(0, 0.03, 5.3); sc.add(spill2); spill2.userData.base = 0.9; this.halos.push(spill2 as unknown as THREE.Sprite);
 
     // ---- shelves (static frames) + contact shadows
     const blobs: { w: number; d: number; x: number; z: number; ry: number }[] = [];
     SLOT_DEFS.forEach((d, i) => {
       const g = new THREE.Group(); g.position.set(d.x, 0, d.z); g.rotation.y = d.rot; sc.add(g);
       const st = new Static();
-      st.box(d.w, 0.1, d.depth, 0xdfe3ea, 0, 0.05, 0);
-      st.box(0.06, d.h, d.depth, 0xf4f5f8, -d.w / 2 + 0.03, d.h / 2, 0, 0, { rough: 0.4 });
-      st.box(0.06, d.h, d.depth, 0xf4f5f8, d.w / 2 - 0.03, d.h / 2, 0, 0, { rough: 0.4 });
-      st.box(d.w, d.h, 0.04, 0xe3e7ee, 0, d.h / 2, -d.depth / 2 + 0.02);
-      st.box(d.w, 0.06, d.depth, 0xf4f5f8, 0, d.h, 0, 0, { rough: 0.4 });
-      for (let t = 0; t < d.tiers; t++) st.box(d.w - 0.1, 0.04, d.depth, 0xe0bd8c, 0, 0.12 + (t * (d.h - 0.25)) / d.tiers, 0, 0, { rough: 0.5 });
+      st.box(d.w, 0.1, d.depth, 0x3a3f55, 0, 0.05, 0);
+      st.box(0.06, d.h, d.depth, 0x2c3144, -d.w / 2 + 0.03, d.h / 2, 0, 0, { rough: 0.4 });
+      st.box(0.06, d.h, d.depth, 0x2c3144, d.w / 2 - 0.03, d.h / 2, 0, 0, { rough: 0.4 });
+      st.box(d.w, d.h, 0.04, 0x30354a, 0, d.h / 2, -d.depth / 2 + 0.02);
+      st.box(d.w, 0.06, d.depth, 0x2c3144, 0, d.h, 0, 0, { rough: 0.4 });
+      for (let t = 0; t < d.tiers; t++) st.box(d.w - 0.1, 0.04, d.depth, 0x8a6a4a, 0, 0.12 + (t * (d.h - 0.25)) / d.tiers, 0, 0, { rough: 0.5 });
       st.box(d.w - 0.1, 0.03, 0.02, 0xffd9a0, 0, d.h - 0.03, d.depth / 2 - 0.02, 0, { emissive: 0xffc27a, emI: 1.2 });
       st.build(g);
       const lab = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(1.9, d.w - 0.3), 0.3), new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false }));
@@ -327,7 +338,7 @@ export class ShopScene {
     CS.sphere(0.16, 0x4aa56a, 1.3, 1.35, -0.1, 0.9);
     CS.build(ct);
     blobs.push({ w: 3.8, d: 1.6, x: 3.2, z: -1.8, ry: 0 });
-    this.owner = makePerson(0xcdb59a, 0xd9a07a, 0x2a2018, { apron: true, bun: false });
+    this.owner = makePerson(0xcdb59a, 0xd9a07a, 0x2a2018, { apron: true, bun: true });
     this.owner.position.set(3.0, 0, -2.75);
     sc.add(this.owner);
     addHalo(3.2, 1.4, -1.9, 2.6, 0.3);
@@ -401,7 +412,7 @@ export class ShopScene {
       { kind: 'right', len: 8.4, x: 5.15, z: 0, n: [1, 0] },
       { kind: 'front', len: 10.4, x: 0, z: 4.15, n: [0, 1] },
     ];
-    const WALL = 0xcfc8bd;
+    const WALL = 0xdcc4a2;
     for (const d of defs) {
       const mk = () => { const g = new THREE.Group(); g.position.set(d.x, 0, d.z); g.rotation.y = Math.atan2(d.n[0], d.n[1]); this.scene.add(g); return g; };
       const up = mk(), low = mk();
@@ -512,7 +523,8 @@ export class ShopScene {
         this.tmpM.compose(new THREE.Vector3(x, y, 0.02), new THREE.Quaternion(), new THREE.Vector3(pw, h, sl.depth * 0.6));
         this.tmpM.premultiply(sl.group.matrixWorld);
         this.packs.setMatrixAt(n, this.tmpM);
-        col.copy(base).offsetHSL((this.rng() - 0.5) * 0.16, 0.12, (this.rng() - 0.5) * 0.2);
+        if (this.rng() < 0.45) col.setHSL(PACK_HUES[Math.floor(this.rng() * PACK_HUES.length)], 0.78, 0.5);
+        else { col.copy(base); const hsl = { h: 0, s: 0, l: 0 }; col.getHSL(hsl); col.setHSL(hsl.h + (this.rng() - 0.5) * 0.08, Math.min(1, hsl.s * 0.6 + 0.45), Math.min(0.58, Math.max(0.38, hsl.l * 0.8))); }
         this.packs.setColorAt(n, col);
         // a light label stripe on the front of each pack
         this.tmpM.compose(new THREE.Vector3(x, y + h * 0.05, 0.02 + sl.depth * 0.3 + 0.005), new THREE.Quaternion(), new THREE.Vector3(pw * 0.8, h * 0.4, 0.01));
@@ -532,6 +544,7 @@ export class ShopScene {
     perHour: number; shopName?: string;
   }) {
     this.live = { open: opts.open, perHour: opts.perHour };
+    if (opts.open !== this.isOpen) { this.isOpen = opts.open; this.lookHour = -1; }
     if (opts.shopName) this.setShopName(opts.shopName);
     this.setPacks(opts.shelves, opts.fill);
     const dirtN = Math.round(opts.dirt / 12);
@@ -559,6 +572,7 @@ export class ShopScene {
     this.applyLook(opts.hour);
   }
 
+  private isOpen = true;
   private lookHour = -1;
   private applyLook(hour: number) {
     if (Math.abs(hour - this.lookHour) < 0.01) return;
@@ -582,8 +596,10 @@ export class ShopScene {
       mt.opacity = (h.userData.base ?? 0.5) * halo * (this.quality >= 1 ? 0 : 1);
     }
     const day = 1 - Math.min(1, halo);
-    this.amberOutside.intensity = 6 * (0.35 + 0.65 * halo);
-    this.lights.forEach((l) => (l.intensity = 7 * (0.5 + 0.5 * halo) + day * 1.5));
+    this.amberOutside.intensity = 12 * (0.35 + 0.65 * halo);
+    const lit = this.isOpen ? 1 : 0.45;
+    this.lights.forEach((l) => (l.intensity = (7 * (0.5 + 0.5 * halo) + day * 1.5) * lit));
+    this.hemi.intensity *= this.isOpen ? 1 : 0.8;
     const sky = mc(a.bg, b.bg).getStyle();
     document.documentElement.style.setProperty('--sky-top', sky);
     document.documentElement.style.setProperty('--sky-bottom', sky);
@@ -595,7 +611,12 @@ export class ShopScene {
   private spawn(queue = false, browseAt?: THREE.Vector3) {
     if (this.walkers.length >= 9) return;
     const r = () => Math.random();
-    const g = makePerson(SHIRTS[Math.floor(r() * SHIRTS.length)], SKINS[Math.floor(r() * SKINS.length)], HAIRS[Math.floor(r() * HAIRS.length)], { bag: r() < 0.5, bun: r() < 0.3 });
+    const bags = ['tote', 'backpack', 'basket', undefined] as const;
+    const g = makePerson(SHIRTS[Math.floor(r() * SHIRTS.length)], SKINS[Math.floor(r() * SKINS.length)], HAIRS[Math.floor(r() * HAIRS.length)], {
+      bag: bags[Math.floor(r() * 4)], bun: r() < 0.2, ponytail: r() < 0.25, cap: r() < 0.25 ? SHIRTS[Math.floor(r() * SHIRTS.length)] : undefined,
+      pants: [0x35405c, 0x4a3f36, 0x2c3144, 0x5a6478][Math.floor(r() * 4)], jacket: r() < 0.4 ? [0x4f6b52, 0x6b4f3f, 0x3f4f7a][Math.floor(r() * 3)] : undefined,
+      trim: SHIRTS[Math.floor(r() * SHIRTS.length)],
+    });
     g.position.copy(browseAt ?? new THREE.Vector3(-0.4 + r() * 0.4, 0, 4.9));
     this.scene.add(g);
     const w: Walker = { g, stage: 'in', target: new THREE.Vector3(), wait: 0, speed: 1.3 + r() * 0.5, bob: r() * 6 };
@@ -623,6 +644,7 @@ export class ShopScene {
   }
 
   private stepWalkers(dt: number) {
+    if (!this.live.open) for (const w of this.walkers) if (w.stage !== 'out') { w.stage = 'out'; w.target.set(-0.4, 0, 5.4); w.wait = 0; }
     if (this.live.open) {
       this.spawnIn -= dt;
       if (this.spawnIn <= 0) {
@@ -654,6 +676,23 @@ export class ShopScene {
     }
   }
 
+  private tidy = { i: 0, wait: 0 };
+  private stepOwner(dt: number, now: number) {
+    const home = new THREE.Vector3(3.0, 0, -2.75);
+    if (this.live.open) {
+      const to = home.clone().sub(this.owner.position); to.y = 0;
+      if (to.length() > 0.05) { to.normalize(); this.owner.position.addScaledVector(to, 1.4 * dt); this.owner.rotation.y = Math.atan2(to.x, to.z); }
+      else { this.owner.rotation.y = 0; this.owner.position.y = Math.sin(now / 600) * 0.008; }
+      return;
+    }
+    // closed: the owner tidies up the shop floor
+    const stops = [new THREE.Vector3(1.4, 0, -0.6), new THREE.Vector3(-0.6, 0, -1.6), new THREE.Vector3(-3.0, 0, -0.6), new THREE.Vector3(-0.8, 0, 2.2), new THREE.Vector3(1.8, 0, 2.0)];
+    const t = stops[this.tidy.i % stops.length];
+    const to = t.clone().sub(this.owner.position); to.y = 0;
+    if (to.length() > 0.08) { to.normalize(); this.owner.position.addScaledVector(to, 0.9 * dt); this.owner.rotation.y = Math.atan2(to.x, to.z); this.owner.position.y = Math.abs(Math.sin(now / 160)) * 0.03; }
+    else { this.tidy.wait += dt; this.owner.rotation.y += Math.sin(now / 120) * 0.04; if (this.tidy.wait > 2.5) { this.tidy.wait = 0; this.tidy.i++; } }
+  }
+
   private setQuality(q: number) {
     if (q === this.quality) return;
     this.quality = q;
@@ -680,7 +719,7 @@ export class ShopScene {
     const dt = Math.min(0.1, ms / 1000);
     this.controls.update();
     this.stepWalkers(dt);
-    this.owner.position.y = Math.sin(now / 600) * 0.008;
+    this.stepOwner(dt, now);
     const cam = this.camera.position;
     for (const w of this.walls) {
       const toCam = cam.clone().sub(w.pos); toCam.y = 0; toCam.normalize();
