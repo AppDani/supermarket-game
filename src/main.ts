@@ -33,7 +33,7 @@ function load(): GameState {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const s = JSON.parse(raw) as GameState;
-      if (s && s.v === 1) return s;
+      if (s && s.v === 1) { for (const p of PRODUCTS) s.prices[p.id] ??= p.usual; return s; }
     }
   } catch { /* fall through */ }
   return fresh();

@@ -1,7 +1,7 @@
 // The simulation: plain functions, no rendering, no browser APIs except Date for local time.
 import {
   AWAY_PEAK_FACTOR, CLOSE_HOUR, DAY_MS, ELECTRICITY, ENERGY_MAX, ENERGY_PER_HOUR, GOOD_DAY_CUSTOMERS,
-  HOUR_MS, HOUR_WEIGHT, OPENING_CROWD, OPEN_HOUR, OVERDRAFT_DAYS, OVERDRAFT_RATE, PEAK_HOURS, PRODUCTS,
+  HOUR_MS, HOUR_WEIGHT, OPENING_CROWD, OPEN_HOUR, OVERDRAFT_DAYS, OVERDRAFT_RATE, PEAK_HOURS, PRODUCTS, STARTER_PRODUCTS,
   PRODUCT_BY_ID, RENT, REQUEST_ITEMS, SERVED_FACTOR, SHELF_CAP, SHELF_SLOTS, START_CASH,
 } from './data';
 import { hash, mulberry32, normal } from './rng';
@@ -43,15 +43,15 @@ export function newGame(seed: number, nowTs: number): GameState {
   const lots: Lot[] = [];
   const day7 = new Date(nowTs);
   day7.setHours(OPEN_HOUR, 0, 0, 0);
-  for (const p of PRODUCTS) {
-    prices[p.id] = p.usual;
+  for (const p of PRODUCTS) prices[p.id] = p.usual;
+  for (const p of STARTER_PRODUCTS) {
     // Starter stock: about a day and a half of a good day, already on site and unpacked.
     lots.push({
       pid: p.id, qty: Math.ceil(p.goodDay * 1.5), arrive: day7.getTime(),
       exp: p.lasts ? day7.getTime() + p.lasts * DAY_MS : null, boxed: false, unitCost: p.cost, orderId: 0,
     });
   }
-  const shelves = PRODUCTS.map((p) => p.id);
+  const shelves = STARTER_PRODUCTS.map((p) => p.id);
   return {
     v: 1, seed, startTs: nowTs, skipMs: 0, nextHour: hourStart(nowTs),
     cash: START_CASH, rep: 50, energy: ENERGY_MAX, energyTs: nowTs, dayNo: 0,
@@ -144,6 +144,7 @@ function sellBatch(
       if (want <= 0) continue;
       const price = s.prices[p.id];
       const onShelf = s.shelves.includes(p.id);
+      if (!onShelf) continue; // customers do not miss what you never stocked
       let got = 0;
       if (onShelf) {
         const room = SHELF_CAP - (shelfSold[p.id] ?? 0);
@@ -206,7 +207,11 @@ function makeQuestion(s: GameState, rng: () => number, t: number, R: Report | nu
     if (R) R.questionsLeft++;
   } else {
     q.kind = 'req';
-    q.item = REQUEST_ITEMS[Math.floor(rng() * REQUEST_ITEMS.length)].id;
+    const it = REQUEST_ITEMS[Math.floor(rng() * REQUEST_ITEMS.length)];
+    q.item = it.id;
+    // Stocking the product satisfies most of those requests.
+    const r2 = rng();
+    if (it.pid && s.shelves.includes(it.pid) && r2 < 0.85) return;
     s.requests[q.item] = (s.requests[q.item] ?? 0) + 1; // requests are counted when heard
     if (R) R.requests[q.item] = (R.requests[q.item] ?? 0) + 1;
   }
@@ -379,6 +384,8 @@ function closeDay(s: GameState, R: Report | null, _t: number) {
   if (s.dirt >= 70) d -= 2; else if (s.dirt >= 45) d -= 1; else if (s.dirt < 25) d += 1;
   if (s.garbage >= 80) d -= 1;
   if (s.lots.some((l) => l.boxed)) d -= 1;
+  // Regulars who asked for something and now find it on the shelf are happy.
+  if (REQUEST_ITEMS.some((it) => it.pid && (s.requests[it.id] ?? 0) >= 3 && s.shelves.includes(it.pid) && okStock(s, it.pid) > 0)) d += 1;
   d = Math.max(-4, Math.min(3, d));
   s.rep = Math.max(0, Math.min(100, s.rep + d));
   if (R) R.notes.push(`Reputation ${d >= 0 ? '+' : ''}${d} for the day.`);

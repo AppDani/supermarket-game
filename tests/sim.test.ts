@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DAY_MS, HOUR_MS, PRODUCTS } from '../src/sim/data';
+import { DAY_MS, HOUR_MS, PRODUCTS, PRODUCT_BY_ID, STARTER_PRODUCTS } from '../src/sim/data';
 import {
   advance, newGame, okStock, openingCrowd, orderQuote, placeOrder, serveRush, unpackOrder, setPlanSlot, hourStart,
 } from '../src/sim/engine';
@@ -24,7 +24,7 @@ describe('good day numbers', () => {
         }
         if (h === 21) {
           // Order 30% above a good day for each product: a careful but not perfect owner, so some goods expire.
-          placeOrder(s, ts, PRODUCTS.map((p) => ({ pid: p.id, qty: Math.ceil(p.goodDay * 1.3) })));
+          placeOrder(s, ts, STARTER_PRODUCTS.map((p) => ({ pid: p.id, qty: Math.ceil(p.goodDay * 1.3) })));
         }
         if (hour >= 24 * 7 && h === 0) {
           const d = s.days[s.days.length - 1];
@@ -184,5 +184,49 @@ describe('report and questions', () => {
     expect(s.leftoverQuestions).toBeGreaterThan(0);
     advance(s, at(2027, 1, 4, 23), 'away');
     expect(s.report!.questionsLeft).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('twelve products, eight spots', () => {
+  const dayWithMix = (ids: string[]) => {
+    let total = 0, n = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const s = newGame(seed, at(2027, 1, 4, 6));
+      s.shelves = [...ids]; s.plan = [...ids];
+      const restock = () => { s.lots = ids.map((id) => ({ pid: id, qty: 1000, arrive: 0, exp: null, boxed: false, unitCost: PRODUCT_BY_ID[id].cost, orderId: 0 })); }; // plenty of stock: measure demand only
+      for (let d = 0; d < 20; d++) {
+        restock();
+        advance(s, at(2027, 1, 4, 6) + (d + 1) * DAY_MS, 'present');
+        s.rep = 50; s.dirt = 0; s.garbage = 0;
+        if (d > 0) { total += s.days[s.days.length - 1].sales; n++; }
+      }
+    }
+    return total / n;
+  };
+  it('starts with the original 8 on the shelves', () => {
+    expect(newGame(1, T0).shelves).toEqual(STARTER_PRODUCTS.map((p) => p.id));
+    expect(PRODUCTS.length).toBe(12);
+  });
+  it('sensible mixes of 8 land near the spec good day ($816)', () => {
+    const a = dayWithMix(['bread', 'milk', 'eggs', 'bananas', 'water', 'coffee', 'toilet', 'lactosefree']);
+    const b = dayWithMix(['bread', 'milk', 'eggs', 'bananas', 'water', 'pasta', 'coffee', 'apples']);
+    console.log('mix A', a.toFixed(0), 'mix B', b.toFixed(0));
+    for (const v of [a, b]) { expect(v).toBeGreaterThan(740); expect(v).toBeLessThan(890); }
+  });
+  it('stocking a requested product cuts those requests', () => {
+    const count = (stock: boolean) => {
+      let n = 0;
+      for (let seed = 1; seed <= 6; seed++) {
+        const s = newGame(seed, at(2027, 1, 4, 7));
+        if (stock) { const ids = [...s.shelves]; ids[7] = 'catfood'; ids[6] = 'rice'; ids[5] = 'apples'; ids[4] = 'lactosefree'; s.shelves = ids; s.plan = [...ids]; for (const id of ['catfood', 'rice', 'apples', 'lactosefree']) s.lots.push({ pid: id, qty: 9999, arrive: 0, exp: null, boxed: false, unitCost: 1, orderId: 0 }); }
+        advance(s, at(2027, 1, 18, 7), 'away');
+        const r = s.report!.requests;
+        n += (r.catfood ?? 0) + (r.rice ?? 0) + (r.apples ?? 0) + (r.lactosefree ?? 0);
+      }
+      return n;
+    };
+    const without = count(false), withIt = count(true);
+    console.log('requests without', without, 'with', withIt);
+    expect(withIt).toBeLessThan(without * 0.5);
   });
 });

@@ -20,7 +20,14 @@ export const PRODUCTS: Product[] = [
   { id: 'pasta', name: 'Pasta', cost: 0.8, usual: 1.6, goodDay: 25, lasts: null, fresh: false, color: 0xe8863a },
   { id: 'coffee', name: 'Coffee', cost: 4.8, usual: 7.5, goodDay: 18, lasts: null, fresh: false, color: 0x6b4332 },
   { id: 'toilet', name: 'Toilet paper', cost: 3.6, usual: 5.4, goodDay: 20, lasts: null, fresh: false, color: 0xf3c7d6 },
+  // Four more to choose from (spec section 7, added 2026-12-29): 12 products, 8 shelf spots.
+  { id: 'apples', name: 'Apples', cost: 0.45, usual: 0.8, goodDay: 35, lasts: 10, fresh: true, color: 0xc9372c },
+  { id: 'rice', name: 'Rice', cost: 1.1, usual: 2.2, goodDay: 15, lasts: null, fresh: false, color: 0xf0ead6 },
+  { id: 'lactosefree', name: 'Lactose-free milk', cost: 1.9, usual: 2.9, goodDay: 15, lasts: 10, fresh: true, color: 0xbfe6d4 },
+  { id: 'catfood', name: 'Cat food', cost: 0.7, usual: 1.3, goodDay: 25, lasts: null, fresh: false, color: 0x8a6fb0 },
 ];
+/** The original 8 products: the starting shelf plan and starter stock. */
+export const STARTER_PRODUCTS = PRODUCTS.slice(0, 8);
 
 export const PRODUCT_BY_ID: Record<string, Product> = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
 
@@ -52,12 +59,12 @@ export const SERVED_FACTOR = 1.1; // serving in person sells more
 export const HOUR_MS = 3600_000;
 export const DAY_MS = 24 * HOUR_MS;
 
-export interface RequestItem { id: string; name: string }
+export interface RequestItem { id: string; name: string; pid?: string } // pid: the product that satisfies it
 export const REQUEST_ITEMS: RequestItem[] = [
   { id: 'oat', name: 'oat milk' },
-  { id: 'lactosefree', name: 'lactose-free milk' },
-  { id: 'rice', name: 'rice' },
-  { id: 'apples', name: 'apples' },
-  { id: 'catfood', name: 'cat food' },
+  { id: 'lactosefree', name: 'lactose-free milk', pid: 'lactosefree' },
+  { id: 'rice', name: 'rice', pid: 'rice' },
+  { id: 'apples', name: 'apples', pid: 'apples' },
+  { id: 'catfood', name: 'cat food', pid: 'catfood' },
   { id: 'icecream', name: 'ice cream' },
 ];

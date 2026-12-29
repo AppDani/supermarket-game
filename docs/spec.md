@@ -105,6 +105,15 @@ These are a first guess to be tuned by playing. You start with $3,000.
 | Coffee | $4.80 | $7.50 | 18 | Long | 2 days |
 | Toilet paper | $3.60 | $5.40 | 20 | Long | 2 days |
 
+Four more products to choose from, still 8 shelf spots **(you, 2026-12-29)**:
+
+| Product | You pay | Usual price | Sold on a good day | Lasts | Arrives |
+|---|---|---|---|---|---|
+| Apples | $0.45 | $0.80 | 35 | 10 days | Next morning |
+| Rice | $1.10 | $2.20 | 15 | Long | 2 days |
+| Lactose-free milk | $1.90 | $2.90 | 15 | 10 days | Next morning |
+| Cat food | $0.70 | $1.30 | 25 | Long | 2 days |
+
 On a good day about 90 customers spend about $816. After the goods, some waste, and rent ($700 a week) and electricity ($175 a week), about $150 is left. Sales below roughly half of that lose money.
 
 ## 8. Notifications
