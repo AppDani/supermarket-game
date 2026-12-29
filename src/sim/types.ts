@@ -16,7 +16,19 @@ export interface Order {
   arriveTs: number;
   total: number;
   arrived: boolean;
+  standing?: number; // placed by this standing order
 }
+
+/** A repeat order: placed automatically at 06:00 on the chosen weekdays, paid at order time, never into overdraft. */
+export interface StandingFields { qty: number; days: number[]; paused: boolean }
+export interface StandingOrder extends StandingFields {
+  id: number;
+  pid: string;
+  supplier: string;
+  from: number; // first 06:00 run this order may take part in
+  pending?: { from: number; cancel?: boolean } & StandingFields; // a change that starts at that 06:00 run
+}
+export interface StandingRun { ts: number; pid: string; qty: number; cost: number; ok: boolean; arriveTs?: number }
 
 export type QuestionKind = 'fresh' | 'price' | 'req';
 export interface Question {
@@ -60,6 +72,8 @@ export interface Report {
   bills: { name: string; amount: number; ts: number }[];
   interest: number;
   requests: Record<string, number>;
+  handled?: HandledReq[]; // requests that cleared themselves during this report
+  standing?: StandingRun[]; // what the standing orders bought, and the runs they skipped
   questions: number;
   deliveries: { orderId: number; ts: number }[];
   cashStart: number;
@@ -69,6 +83,9 @@ export interface Report {
   boxedHours: number; // hours in which a delivery was sitting unpacked
   notes: string[];
 }
+
+/** A customer request that cleared itself: its product stayed on the shelf, in stock, for a full day. */
+export interface HandledReq { id: string; ts: number; asked: number; sold: number }
 
 export interface LifeStats {
   sales: number;
@@ -104,7 +121,15 @@ export interface GameState {
   garbage: number;
   questions: Question[];
   nextQId: number;
-  requests: Record<string, number>;
+  requests: Record<string, number>; // customers who asked, all time (the economy reads this)
+  reqBase?: Record<string, number>; // how many of those are already handled or dismissed
+  reqLast?: Record<string, number>; // when each item was last asked for
+  reqSince?: Record<string, number>; // since when the item has been on the shelf and in stock
+  reqSold?: Record<string, number>; // units sold since then
+  handled?: HandledReq[]; // recently cleared requests, newest first
+  standing?: StandingOrder[]; // repeat orders (old saves have none)
+  nextStandingId?: number;
+  standingLog?: StandingRun[]; // the last runs, newest first
   overdraftSince: number | null;
   bankrupt: null | { ts: number; reasons: string[] };
   today: DayStats;

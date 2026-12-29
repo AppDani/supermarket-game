@@ -24,9 +24,10 @@ export function describe(s: GameState, q: Question): QuestionView {
     };
   }
   const item = REQUEST_ITEMS.find((i) => i.id === q.item)!;
+  const have = !!item.pid && s.shelves.includes(item.pid) && okStock(s, item.pid) > 0;
   return {
     who, text: `Do you have ${item.name}?`,
-    answers: ['Not yet. I will try to get it.', 'Sorry, the shop is too small.', 'Try the shop across the street.'],
+    answers: [have ? 'Yes, it is on the shelf. Let me show you.' : 'Not yet. I will try to get it.', 'Sorry, the shop is too small.', 'Try the shop across the street.'],
   };
 }
 
@@ -63,7 +64,11 @@ export function answer(s: GameState, qid: number, idx: number, now: number): str
     bump(s, 1);
     return `You take $${disc.toFixed(2)} off. Reputation +1.`;
   }
-  if (idx === 0) { bump(s, 1); return 'You promise to look into it. Reputation +1.'; }
+  if (idx === 0) {
+    const it = REQUEST_ITEMS.find((i) => i.id === q.item);
+    if (it?.pid && s.shelves.includes(it.pid) && okStock(s, it.pid) > 0) { bump(s, 1); return 'She finds it on the shelf. Reputation +1.'; }
+    bump(s, 1); return 'You promise to look into it. Reputation +1.';
+  }
   if (idx === 1) return 'Fair enough. She understands.';
   bump(s, -1);
   return 'She leaves a little annoyed. Reputation -1.';

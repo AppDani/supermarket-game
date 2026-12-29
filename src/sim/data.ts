@@ -9,24 +9,36 @@ export interface Product {
   lasts: number | null; // days of shelf life, null = long
   fresh: boolean; // arrives next morning (else 2 days)
   color: number; // placeholder art colour
+  cat: 'fresh' | 'dairy' | 'pantry' | 'home'; // filter chip on the shelves and orders screens
 }
 
-export const PRODUCTS: Product[] = [
-  { id: 'bread', name: 'Bread', cost: 1.4, usual: 2.5, goodDay: 70, lasts: 2, fresh: true, color: 0xd9a05b },
-  { id: 'milk', name: 'Milk', cost: 1.3, usual: 2.0, goodDay: 60, lasts: 7, fresh: true, color: 0xe8f1ff },
-  { id: 'eggs', name: 'Eggs', cost: 2.6, usual: 3.8, goodDay: 30, lasts: 14, fresh: true, color: 0xf4e3b5 },
-  { id: 'bananas', name: 'Bananas', cost: 0.9, usual: 1.6, goodDay: 40, lasts: 4, fresh: true, color: 0xf2d13c },
-  { id: 'water', name: 'Water', cost: 0.35, usual: 1.0, goodDay: 60, lasts: null, fresh: false, color: 0x4aa8e0 },
-  { id: 'pasta', name: 'Pasta', cost: 0.8, usual: 1.6, goodDay: 25, lasts: null, fresh: false, color: 0xe8863a },
-  { id: 'coffee', name: 'Coffee', cost: 4.8, usual: 7.5, goodDay: 18, lasts: null, fresh: false, color: 0x6b4332 },
-  { id: 'toilet', name: 'Toilet paper', cost: 3.6, usual: 5.4, goodDay: 20, lasts: null, fresh: false, color: 0xf3c7d6 },
-  // Four more to choose from (spec section 7, added 2026-12-29): 12 products, 8 shelf spots.
-  { id: 'apples', name: 'Apples', cost: 0.45, usual: 0.8, goodDay: 35, lasts: 10, fresh: true, color: 0xc9372c },
-  { id: 'rice', name: 'Rice', cost: 1.1, usual: 2.2, goodDay: 15, lasts: null, fresh: false, color: 0xf0ead6 },
-  { id: 'lactosefree', name: 'Lactose-free milk', cost: 1.9, usual: 2.9, goodDay: 15, lasts: 10, fresh: true, color: 0xbfe6d4 },
-  { id: 'catfood', name: 'Cat food', cost: 0.7, usual: 1.3, goodDay: 25, lasts: null, fresh: false, color: 0x8a6fb0 },
+export const CATEGORIES: { id: Product['cat']; name: string }[] = [
+  { id: 'fresh', name: 'Fresh' }, { id: 'dairy', name: 'Dairy' }, { id: 'pantry', name: 'Pantry' }, { id: 'home', name: 'Home' },
 ];
-/** The original 8 products: the starting shelf plan and starter stock. */
+
+export const PRODUCTS: Product[] = [
+  { id: 'bread', name: 'Bread', cost: 1.4, usual: 2.5, goodDay: 70, lasts: 2, fresh: true, color: 0xd9a05b, cat: 'fresh' },
+  { id: 'milk', name: 'Milk', cost: 1.3, usual: 2.0, goodDay: 60, lasts: 7, fresh: true, color: 0xe8f1ff, cat: 'dairy' },
+  { id: 'eggs', name: 'Eggs', cost: 2.6, usual: 3.8, goodDay: 30, lasts: 14, fresh: true, color: 0xf4e3b5, cat: 'dairy' },
+  { id: 'bananas', name: 'Bananas', cost: 0.9, usual: 1.6, goodDay: 40, lasts: 4, fresh: true, color: 0xf2d13c, cat: 'fresh' },
+  { id: 'water', name: 'Water', cost: 0.35, usual: 1.0, goodDay: 60, lasts: null, fresh: false, color: 0x4aa8e0, cat: 'pantry' },
+  { id: 'pasta', name: 'Pasta', cost: 0.8, usual: 1.6, goodDay: 25, lasts: null, fresh: false, color: 0xe8863a, cat: 'pantry' },
+  { id: 'coffee', name: 'Coffee', cost: 4.8, usual: 7.5, goodDay: 18, lasts: null, fresh: false, color: 0x6b4332, cat: 'pantry' },
+  { id: 'toilet', name: 'Toilet paper', cost: 3.6, usual: 5.4, goodDay: 20, lasts: null, fresh: false, color: 0xf3c7d6, cat: 'home' },
+  // Four more to choose from (spec section 7, added 2026-12-29): 12 products, 8 shelf spots.
+  { id: 'apples', name: 'Apples', cost: 0.45, usual: 0.8, goodDay: 35, lasts: 10, fresh: true, color: 0xc9372c, cat: 'fresh' },
+  { id: 'rice', name: 'Rice', cost: 1.1, usual: 2.2, goodDay: 15, lasts: null, fresh: false, color: 0xf0ead6, cat: 'pantry' },
+  { id: 'lactosefree', name: 'Lactose-free milk', cost: 1.9, usual: 2.9, goodDay: 15, lasts: 10, fresh: true, color: 0xbfe6d4, cat: 'dairy' },
+  { id: 'catfood', name: 'Cat food', cost: 0.7, usual: 1.3, goodDay: 25, lasts: null, fresh: false, color: 0x8a6fb0, cat: 'home' },
+  // Six more (spec section 7, added 2026-12-30): 18 products.
+  { id: 'tomatoes', name: 'Tomatoes', cost: 1.2, usual: 2.1, goodDay: 30, lasts: 5, fresh: true, color: 0xe0452f, cat: 'fresh' },
+  { id: 'cheese', name: 'Cheese', cost: 3.4, usual: 5.2, goodDay: 18, lasts: 14, fresh: true, color: 0xf2c14e, cat: 'dairy' },
+  { id: 'oj', name: 'Orange juice', cost: 1.6, usual: 2.6, goodDay: 25, lasts: 7, fresh: true, color: 0xf5a623, cat: 'dairy' },
+  { id: 'chicken', name: 'Chicken', cost: 4.2, usual: 6.3, goodDay: 15, lasts: 3, fresh: true, color: 0xe9b79a, cat: 'fresh' },
+  { id: 'snacks', name: 'Snacks', cost: 0.9, usual: 1.8, goodDay: 40, lasts: null, fresh: false, color: 0xd94f8c, cat: 'pantry' },
+  { id: 'dishsoap', name: 'Dish soap', cost: 1.3, usual: 2.4, goodDay: 12, lasts: null, fresh: false, color: 0x62d2c8, cat: 'home' },
+];
+/** The original 8 products: the starter stock and the first 8 shelf spots (spots 9 and 10 start empty). */
 export const STARTER_PRODUCTS = PRODUCTS.slice(0, 8);
 
 export const PRODUCT_BY_ID: Record<string, Product> = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
@@ -36,7 +48,10 @@ export const SUPPLIER = { id: 'hillside', name: 'Hillside Wholesale' };
 export const OPEN_HOUR = 7;
 export const CLOSE_HOUR = 21; // shop is open for hours 7..20, closed from 21:00
 export const START_CASH = 3000;
-export const SHELF_SLOTS = 8;
+export const START_SLOTS = 10; // shelf spots at the start (old 8-spot saves get 10 for free)
+export const MAX_SLOTS = 18;
+/** Price of the 11th to the 18th spot, in order. A new spot works from the next 07:00. First guess, to tune. */
+export const SPOT_COSTS = [450, 700, 1000, 1400, 1900, 2500, 3200, 4000];
 export const SHELF_CAP = 20; // units a shelf slot holds; refilled from the back room every hour
 export const ENERGY_MAX = 10;
 export const ENERGY_PER_HOUR = 1 / 1.5; // +1 every 90 minutes

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { PRODUCT_BY_ID, SHELF_SLOTS } from '../sim/data';
+import { MAX_SLOTS, PRODUCT_BY_ID } from '../sim/data';
 
 // ---------- helpers ----------
 interface MatOpts { rough?: number; metal?: number; emissive?: number; emI?: number; opacity?: number }
@@ -139,17 +139,17 @@ const LOOKS: { h: number; bg: number; sky: number; gnd: number; hemi: number; su
   { h: 24, bg: 0x0a1020, sky: 0x5a6fb0, gnd: 0x3a3340, hemi: 0.55, sun: 0x8fa8ff, sunI: 0.35, exp: 1.0, led: 1.4, halo: 1.0, env: 0.25, fog: 0x0a1020 },
 ];
 
+// 18 shelf units in purchase order. The first 10 form the starting shop; the rest fill the floor as spots are bought.
+const wall = (x: number, z: number, w = 1.7) => ({ x, z, rot: 0, w, h: 2.1, tiers: 4, depth: 0.6 });
+const side = (z: number) => ({ x: -4.55, z, rot: Math.PI / 2, w: 1.7, h: 2.1, tiers: 4, depth: 0.6 });
+const isle = (x: number, z: number, w = 1.6) => ({ x, z, rot: 0, w, h: 1.35, tiers: 3, depth: 0.8 });
 const SLOT_DEFS: { x: number; z: number; rot: number; w: number; h: number; tiers: number; depth: number }[] = [
-  { x: -3.6, z: -3.55, rot: 0, w: 2.2, h: 2.1, tiers: 4, depth: 0.6 },
-  { x: -1.2, z: -3.55, rot: 0, w: 2.2, h: 2.1, tiers: 4, depth: 0.6 },
-  { x: 1.2, z: -3.55, rot: 0, w: 2.2, h: 2.1, tiers: 4, depth: 0.6 },
-  { x: 3.6, z: -3.55, rot: 0, w: 2.2, h: 2.1, tiers: 4, depth: 0.6 },
-  { x: -1.9, z: 0.9, rot: 0, w: 2.4, h: 1.35, tiers: 3, depth: 0.8 },
-  { x: 0.9, z: 0.9, rot: 0, w: 2.4, h: 1.35, tiers: 3, depth: 0.8 },
-  { x: -4.55, z: -1.4, rot: Math.PI / 2, w: 2.4, h: 2.1, tiers: 4, depth: 0.6 },
-  { x: -2.2, z: 2.7, rot: 0, w: 2.2, h: 1.35, tiers: 3, depth: 0.8 },
+  wall(-3.6, -3.55), wall(-1.8, -3.55), wall(0, -3.55), wall(1.8, -3.55), wall(3.6, -3.55),
+  side(-1.9), isle(-2.7, -0.7), isle(-0.9, -0.7), isle(0.9, -0.7), side(-0.1),
+  isle(-3.0, 1.5), isle(-1.3, 1.5), isle(1.2, 1.5), isle(2.9, 1.5, 1.5), isle(4.35, 1.5, 1.5),
+  isle(-2.8, 3.1), isle(1.6, 3.1), isle(3.2, 3.1),
 ];
-const MAX_PACKS = 8 * 14 * 4 + 64;
+const MAX_PACKS = MAX_SLOTS * 11 * 4 + 64;
 const PACK_HUES = [0.0, 0.06, 0.12, 0.16, 0.33, 0.48, 0.58, 0.72, 0.9];
 const QUEUE = (k: number) => new THREE.Vector3(3.5 - k * 0.55, 0, -0.55);
 const PAY = new THREE.Vector3(3.2, 0, -0.9);
@@ -305,11 +305,12 @@ export class ShopScene {
       lab.position.set(0, d.h + 0.2, d.depth / 2 + 0.01); g.add(lab);
       const front = new THREE.Vector3(Math.sin(d.rot), 0, Math.cos(d.rot));
       this.slots.push({ group: g, w: d.w, h: d.h, tiers: d.tiers, depth: d.depth, key: '', label: lab, pos: new THREE.Vector3(d.x, 0, d.z), front });
-      blobs.push({ w: d.rot ? d.depth + 0.9 : d.w + 0.5, d: d.rot ? d.w + 0.5 : d.depth + 0.9, x: d.x + (d.rot ? 0.2 : 0), z: d.z + (d.rot ? 0 : 0.2), ry: 0 });
+      const sh = new THREE.Mesh(this.blobGeo ??= (() => { const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2); return g; })(), this.blobMat ??= new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: 0.7, toneMapped: false }));
+      sh.scale.set(d.w + 0.5, 1, d.depth + 0.9); sh.position.set(0, 0.012, 0.2); sh.renderOrder = 1; g.add(sh);
     });
 
     // ---- fridge on the right wall, glass doors with a cool glow
-    const fr = new THREE.Group(); fr.position.set(-4.55, 0, 2.0); fr.rotation.y = Math.PI / 2; sc.add(fr);
+    const fr = new THREE.Group(); fr.position.set(-4.55, 0, 2.6); fr.rotation.y = Math.PI / 2; sc.add(fr);
     const FS = new Static();
     FS.box(2.8, 2.2, 0.8, 0xdfe7ee, 0, 1.1, 0, 0, { rough: 0.4 });
     FS.box(2.9, 0.3, 0.9, 0x1f7a78, 0, 2.32, 0.02, 0, { rough: 0.4 });
@@ -319,8 +320,8 @@ export class ShopScene {
     const pcols = [0xe94f37, 0x3fb06a, 0xf2d13c, 0x4aa8e0, 0xf0f0f0, 0xe8863a];
     for (let r = 0; r < 4; r++) for (let c = 0; c < 11; c++) FS.box(0.15, 0.3, 0.14, pcols[(r * 3 + c) % pcols.length], -1.2 + c * 0.24, 0.45 + r * 0.45, 0.3);
     FS.build(fr);
-    blobs.push({ w: 1.6, d: 3.4, x: -4.3, z: 2.0, ry: 0 });
-    addHalo(-4.2, 1.2, 2.0, 3.2, 0.35);
+    blobs.push({ w: 1.6, d: 3.4, x: -4.3, z: 2.6, ry: 0 });
+    addHalo(-4.2, 1.2, 2.6, 3.2, 0.35);
 
     // ---- counter with till and the owner as cashier (owner faces the shop and the camera)
     const ct = new THREE.Group(); ct.position.set(3.2, 0, -1.9); sc.add(ct);
@@ -538,6 +539,8 @@ export class ShopScene {
     if (this.packs.instanceColor) this.packs.instanceColor.needsUpdate = true;
   }
   private packKey = '';
+  private blobGeo?: THREE.PlaneGeometry;
+  private blobMat?: THREE.MeshBasicMaterial;
 
   update(opts: {
     shelves: (string | null)[]; fill: number[]; dirt: number; garbage: number; boxes: number; hour: number; open: boolean;
@@ -546,6 +549,7 @@ export class ShopScene {
     this.live = { open: opts.open, perHour: opts.perHour };
     if (opts.open !== this.isOpen) { this.isOpen = opts.open; this.lookHour = -1; }
     if (opts.shopName) this.setShopName(opts.shopName);
+    for (let i = 0; i < this.slots.length; i++) this.slots[i].group.visible = i < opts.shelves.length;
     this.setPacks(opts.shelves, opts.fill);
     const dirtN = Math.round(opts.dirt / 12);
     if (dirtN !== this.cache.dirt) {
@@ -560,13 +564,13 @@ export class ShopScene {
       this.cache.garbage = garbN; this.garbageGroup.clear();
       for (let i = 0; i < garbN; i++) {
         const b = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 7), new THREE.MeshStandardMaterial({ color: 0x2b3040, roughness: 0.5 }));
-        b.scale.y = 0.85; b.position.set(2.6 + (i % 2) * 0.55, 0.28 + Math.floor(i / 2) * 0.4, 3.5 - (i % 3) * 0.1); b.castShadow = true; this.garbageGroup.add(b);
+        b.scale.y = 0.85; b.position.set(1.0 + (i % 2) * 0.55, 0.28 + Math.floor(i / 2) * 0.4, 3.95 - (i % 3) * 0.05); b.castShadow = true; this.garbageGroup.add(b);
       }
     }
     if (opts.boxes !== this.cache.boxes) {
       this.cache.boxes = opts.boxes; this.boxGroup.clear();
       const S = new Static();
-      for (let i = 0; i < Math.min(8, opts.boxes); i++) S.box(0.6, 0.45, 0.5, 0xc59a63, 1.4 + (i % 3) * 0.7, 0.22 + Math.floor(i / 3) * 0.46, 3.2 - Math.floor(i / 3) * 0.05);
+      for (let i = 0; i < Math.min(8, opts.boxes); i++) S.box(0.6, 0.45, 0.5, 0xc59a63, 2.5 + (i % 3) * 0.7, 0.22 + Math.floor(i / 3) * 0.46, 3.95 - Math.floor(i / 3) * 0.05);
       S.build(this.boxGroup);
     }
     this.applyLook(opts.hour);
@@ -625,7 +629,8 @@ export class ShopScene {
   }
   private queueLen() { return this.walkers.filter((w) => w.stage === 'queue' || w.stage === 'pay').length; }
   private pickShelf(w: Walker) {
-    const sl = this.slots[Math.floor(Math.random() * this.slots.length)];
+    const live = this.slots.filter((x) => x.group.visible);
+    const sl = live[Math.floor(Math.random() * live.length)] ?? this.slots[0];
     const off = sl.front.clone().multiplyScalar(sl.depth / 2 + 0.55);
     w.target.set(sl.pos.x + off.x + (sl.front.z ? (Math.random() - 0.5) * 1.0 : 0), 0, sl.pos.z + off.z + (sl.front.x ? (Math.random() - 0.5) * 1.0 : 0));
     w.stage = 'in';
@@ -633,7 +638,8 @@ export class ShopScene {
   /** Customers already browsing when you arrive, so an open shop never looks empty. */
   seedCustomers(n: number) {
     for (let i = 0; i < n; i++) {
-      const sl = this.slots[(i * 3 + 1) % this.slots.length];
+      const live = this.slots.filter((x) => x.group.visible);
+      const sl = live[(i * 3 + 1) % live.length] ?? this.slots[0];
       const p = sl.pos.clone().add(sl.front.clone().multiplyScalar(sl.depth / 2 + 0.55));
       this.spawn(false, p);
       const w = this.walkers[this.walkers.length - 1];

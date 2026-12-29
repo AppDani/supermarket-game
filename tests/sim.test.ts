@@ -187,7 +187,7 @@ describe('report and questions', () => {
   });
 });
 
-describe('twelve products, eight spots', () => {
+describe('eighteen products, ten spots', () => {
   const dayWithMix = (ids: string[]) => {
     let total = 0, n = 0;
     for (let seed = 1; seed <= 8; seed++) {
@@ -203,9 +203,9 @@ describe('twelve products, eight spots', () => {
     }
     return total / n;
   };
-  it('starts with the original 8 on the shelves', () => {
-    expect(newGame(1, T0).shelves).toEqual(STARTER_PRODUCTS.map((p) => p.id));
-    expect(PRODUCTS.length).toBe(12);
+  it('starts with the original 8 on the shelves and two empty spots', () => {
+    expect(newGame(1, T0).shelves).toEqual([...STARTER_PRODUCTS.map((p) => p.id), null, null]);
+    expect(PRODUCTS.length).toBe(18);
   });
   it('sensible mixes of 8 land near the spec good day ($816)', () => {
     const a = dayWithMix(['bread', 'milk', 'eggs', 'bananas', 'water', 'coffee', 'toilet', 'lactosefree']);

@@ -38,7 +38,7 @@ const skip = async (label, quiet = false) => {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down(); await page.waitForTimeout(800); await page.mouse.up();
   await page.waitForTimeout(300);
-  if (!quiet) await shot('skip-sheet');
+  if (!quiet) await shot('skip-popover');
   await click(`[data-act="skip:${label}"]`);
   await page.waitForTimeout(500);
 };
@@ -78,21 +78,16 @@ await click('#tabs button[aria-label="Shop"]');
 // shelves + prices
 await tab('Shelves');
 await shot('shelves');
-await page.selectOption('select[data-slot="7"]', '');
-await click('[data-act="price:coffee:-0.1"]');
-await click('[data-act="price:bread:0.1"]');
+await click('[data-act="spot:7"]'); { const c = page.locator('[data-act="clearSlot:7"]'); if (await c.count()) await c.click(); }
+await click('[data-act="spot:6"]'); await click('[data-act="price:coffee:-0.1"]'); await click('[data-act="spotback"]');
+await click('[data-act="spot:0"]'); await click('[data-act="price:bread:0.1"]'); await shot('price-picker'); await click('[data-act="spotback"]');
 await shot('shelves-edited');
 
 // orders
 await tab('Orders');
-for (let i = 0; i < 6; i++) await click('[data-act="qty:bread:10"]');
-for (let i = 0; i < 4; i++) await click('[data-act="qty:milk:10"]');
-for (let i = 0; i < 4; i++) await click('[data-act="qty:eggs:10"]');
-for (let i = 0; i < 5; i++) await click('[data-act="qty:bananas:10"]');
-for (let i = 0; i < 6; i++) await click('[data-act="qty:water:10"]');
-for (let i = 0; i < 3; i++) await click('[data-act="qty:pasta:10"]');
-for (let i = 0; i < 2; i++) await click('[data-act="qty:coffee:10"]');
-for (let i = 0; i < 2; i++) await click('[data-act="qty:toilet:10"]');
+const buy = async (cat, id, n) => { await click(`[data-act="ocat:${cat}"]`); for (let i = 0; i < n; i++) await click(`[data-act="qty:${id}:10"]`); };
+await buy('fresh', 'bread', 6); await buy('dairy', 'milk', 4); await buy('dairy', 'eggs', 4); await buy('fresh', 'bananas', 5);
+await buy('pantry', 'water', 6); await buy('pantry', 'pasta', 3); await buy('pantry', 'coffee', 2); await buy('home', 'toilet', 2);
 await shot('orders-draft');
 await click('[data-act="order"]');
 await shot('order-placed');
@@ -114,7 +109,7 @@ for (let i = 0; i < 11; i++) {
 await shot('night-closed-shop');
 console.log('CHECK closed shop: waiting questions =', await page.locator('.qcard').count(), '| toast text =', JSON.stringify(await page.locator('#toast').innerText()));
 await tab('Shelves');
-await page.selectOption('select[data-slot="4"]', 'coffee');
+await click('[data-act="spot:4"]'); await click('[data-act="scat:pantry"]'); await shot('night-shelf-picker'); await click('[data-act="place:4:coffee"]');
 await shot('night-shelf-plan');
 await tab('Shop');
 
@@ -142,6 +137,7 @@ await tab('Money'); await shot('money-after-week');
 
 // run into overdraft: spend nearly all the cash on coffee, unpack it when it arrives, then let weeks pass
 await tab('Orders');
+await click('[data-act="ocat:pantry"]');
 let s = await st();
 const clicks = Math.floor(Math.max(0, s.cash - 60) / 48);
 for (let i = 0; i < Math.min(clicks, 90); i++) await page.locator('[data-act="qty:coffee:10"]').click({ delay: 0 });

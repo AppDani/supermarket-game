@@ -46,7 +46,8 @@ You open a tiny neighborhood market with little cash and nobody to help. **(you)
 ## 5. The rules
 
 **Shelves**
-- You start with room for 8 products. Each night you decide what goes on the shelves for tomorrow. **(you)** If you skip a night, the last plan stays.
+- You start with 10 shelf spots (two of them empty) and can buy more, up to 18. Each night you decide what goes on the shelves for tomorrow. **(you)** If you skip a night, the last plan stays.
+- Extra shelf spots **(you, 2026-12-30)**: eight purchases, in order: $450, $700, $1,000, $1,400, $1,900, $2,500, $3,200, $4,000 (first guess, to tune). A new spot works from the next 07:00. You can only buy one with cash you have: it never takes you below $0. Old saves with 8 spots get 10 for free.
 - Shelves refill from your back room while it has stock. Nothing is ordered for you. **(you)**
 
 **Orders**
@@ -105,7 +106,7 @@ These are a first guess to be tuned by playing. You start with $3,000.
 | Coffee | $4.80 | $7.50 | 18 | Long | 2 days |
 | Toilet paper | $3.60 | $5.40 | 20 | Long | 2 days |
 
-Four more products to choose from, still 8 shelf spots **(you, 2026-12-29)**:
+Four more products to choose from **(you, 2026-12-29)**:
 
 | Product | You pay | Usual price | Sold on a good day | Lasts | Arrives |
 |---|---|---|---|---|---|
@@ -114,7 +115,22 @@ Four more products to choose from, still 8 shelf spots **(you, 2026-12-29)**:
 | Lactose-free milk | $1.90 | $2.90 | 15 | 10 days | Next morning |
 | Cat food | $0.70 | $1.30 | 25 | Long | 2 days |
 
-On a good day about 90 customers spend about $816. After the goods, some waste, and rent ($700 a week) and electricity ($175 a week), about $150 is left. Sales below roughly half of that lose money.
+Six more products, 18 in all **(you, 2026-12-30)**:
+
+| Product | You pay | Usual price | Sold on a good day | Lasts | Arrives |
+|---|---|---|---|---|---|
+| Tomatoes | $1.20 | $2.10 | 30 | 5 days | Next morning |
+| Cheese | $3.40 | $5.20 | 18 | 14 days | Next morning |
+| Orange juice | $1.60 | $2.60 | 25 | 7 days | Next morning |
+| Chicken | $4.20 | $6.30 | 15 | 3 days | Next morning |
+| Snacks | $0.90 | $1.80 | 40 | Long | 2 days |
+| Dish soap | $1.30 | $2.40 | 12 | Long | 2 days |
+
+Shelves and orders show the products in filter chips: Fresh, Dairy, Pantry, Home.
+
+**Economy with more spots** (simulation, six seeds, a careful owner who orders 130% of a good day each night, shop held at a good-day level, days 8 to 30): 8 spots about $822 sales and $186 profit a day (the original $816 / $150 good day); 10 spots about $1,013 and $257; 14 spots about $1,261 and $365; 18 spots about $1,385 and $428. Each extra spot earns less than the one before it.
+
+On a good day with the first 8 products about 90 customers spend about $816. After the goods, some waste, and rent ($700 a week) and electricity ($175 a week), about $150 is left. Sales below roughly half of that lose money.
 
 ## 8. Notifications
 
@@ -168,3 +184,14 @@ With B, moving the phone's clock forward could cheat. That only spoils the playe
 Step 1 only: the tiny shop, alone, with 8 products, as a simple 3D model you can turn and zoom, placeholder art, and no notifications yet. It includes a hidden "skip ahead" button, so you can feel a week in a few minutes.
 
 **The question it answers:** after leaving, do you want to come back and see what happened? If not, we fix that before building more.
+
+
+## 14. Later additions
+
+**Skip-ahead (test control) (you, 2026-12-30).** Press and hold the clock: a small popover opens next to it (the shop stays visible). It has +1 hour, +1 day, +1 week, and a time picker (day and hour) that shows what will happen ("Jump to tomorrow 07:00") before you confirm. It can never go backwards.
+
+**Customer requests (you, 2026-12-30).** The list shows each request with how many customers asked and when, and where it stands: not stocked yet, ordered, delivered but in boxes, in the back room, planned for tomorrow, on the shelf, or "we do not sell this". Only requests with something left to do have an action (Order it, Stock it, Unpack it, Dismiss). A request clears itself once its product has been on the shelf, in stock, for a full day, and the list says how many sold since. The reputation rule for repeated requests is unchanged.
+
+**Standing orders (you, 2026-12-30).** Per product: an amount, a supplier, and the days (every day or chosen weekdays). The order is placed at 06:00 each shop day at the normal price, paid then, with the normal lead time (fresh next morning, others about 2 days). It also runs while you are away, hour by hour in the same way. No energy, no discount. If cash cannot pay for the whole order, that day's order is skipped (never an overdraft, never a partial order) and the report says so. You can pause, change or cancel at any time; changes start with the next 06:00 run. Reports list what standing orders bought and what they cost, and skipped runs. One standing order per product; one supplier for now.
+
+**Expiry made visible (you, 2026-12-30).** Stock is kept in batches with an expiry time and the oldest batch is sold first. A batch that arrives at 07:00 and lasts N days is thrown out at 07:00 on day N. Every product card shows its shelf life ("Lasts 4 days" or "Long life"); the Stock (back room) tab lists batches, soonest first, with badges for goods that expire today or tomorrow; ordering shows "Will last until <day>"; the hint on the main screen suggests lowering the price when a lot is about to expire; reports show what was thrown away and what it cost.

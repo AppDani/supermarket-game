@@ -1,10 +1,10 @@
 import './style.css';
 import { ShopScene } from './scene/shop';
 import {
-  CLOSE_HOUR, ENERGY_MAX, HOUR_MS, DAY_MS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, SHELF_SLOTS, SUPPLIER,
+  CATEGORIES, CLOSE_HOUR, ENERGY_MAX, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, SUPPLIER,
 } from './sim/data';
 import {
-  advance, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame,
+  advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame,
   nextBills, okStock, openingCrowd, orderQuote, overdraftDaysLeft, placeOrder, regenEnergy, rushSize, serveRush,
   setPlanSlot, setPrice, stockValue, takeOutGarbage, unpackOrder,
 } from './sim/engine';
@@ -13,9 +13,15 @@ import type { GameState, Presence, Report } from './sim/types';
 import okaforImg from './assets/okafor.jpg';
 import ownerImg from './assets/owner.jpg';
 import { dayLong, dayName, hhmm, money, stamp } from './ui/format';
+import { productIcon } from './ui/icons';
+import { nextHint } from './sim/hints';
+import { round2 } from './sim/engine';
+import { batchesOf, expiringSoon, expiryBadge, lastsUntil, lifeLabel } from './sim/expiry';
+import { requestList, requestState, REQUEST_RULE, type ReqRow } from './sim/requests';
+import { arrivalPhrase, clampChoice, dayLabel, defaultChoice, describeJump, hourRange, jumpDelta, MAX_JUMP_DAYS, type JumpChoice } from './sim/timejump';
 
 const SAVE_KEY = 'supermarket-game:save:v1';
-type Tab = 'shop' | 'shelves' | 'orders' | 'money';
+type Tab = 'shop' | 'shelves' | 'orders' | 'stock' | 'money';
 
 let state: GameState = load();
 let tab: Tab = 'shop';
@@ -25,7 +31,18 @@ let toastTimer = 0;
 let toastUntil = 0;
 let lastTick = Date.now();
 let pendingReport: Report | null = null;
-let overlay: 'none' | 'report' | 'skip' | 'bankrupt' = 'none';
+let overlay: 'none' | 'report' | 'bankrupt' = 'none';
+let skipOpen = false;
+let jump: JumpChoice = { dayOffset: 1, hour: 7 };
+let selSlot: number | null = null;
+let shelfCat = 'fresh';
+let orderCat = 'fresh';
+let buyConfirm = false;
+let soEdit: string | null = null;
+let soDraft: { pid: string; qty: number; days: number[] } | null = null;
+let popSlot: number | null = null;
+let popOrder: number | null = null;
+let shownTab: string | null = null;
 
 const $ = (id: string) => document.getElementById(id)!;
 const now = () => Date.now() + state.skipMs;
@@ -34,8 +51,8 @@ function load(): GameState {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
-      const s = JSON.parse(raw) as GameState;
-      if (s && s.v === 1) { for (const p of PRODUCTS) s.prices[p.id] ??= p.usual; return s; }
+      const s = migrateSave(JSON.parse(raw));
+      if (s) return s;
     }
   } catch { /* fall through */ }
   return fresh();
@@ -49,6 +66,8 @@ const scene = new ShopScene($('scene'));
   get state() { return state; }, scene, now,
   // test hook: put a customer request at the till
   ask(item: string) { state.questions = [{ id: state.nextQId++, kind: 'req', item, ts: now() }]; refresh(); },
+  refresh() { refresh(); },
+  show(t: Tab) { tab = t; collapsed = false; resetViews(); refresh(); },
 };
 
 function updateScene() {
@@ -94,7 +113,7 @@ function bindClockPress() {
   const stop = () => clearTimeout(timer);
   hud.addEventListener('pointerdown', (ev) => {
     if (!(ev.target as HTMLElement).closest('#p-clock')) return;
-    timer = window.setTimeout(() => { overlay = 'skip'; renderOverlay(); }, 600);
+    timer = window.setTimeout(() => { skipOpen = true; jump = clampChoice(now(), defaultChoice(now())); renderPop(); }, 600);
   });
   hud.addEventListener('pointerup', stop);
   hud.addEventListener('pointercancel', stop);
@@ -106,27 +125,105 @@ const ICONS: Record<Tab, string> = {
   shop: '<path d="M4 10h16l-1.5-5h-13zM5 10v9h14v-9M10 19v-5h4v5"/>',
   shelves: '<path d="M4 5v14M20 5v14M4 9h16M4 14h16M4 19h16"/>',
   orders: '<path d="M4 8l8-4 8 4-8 4zM4 8v8l8 4 8-4V8M12 12v8"/>',
+  stock: '<path d="M3 9l9-5 9 5v11H3zM8 20v-6h8v6M3 9h18"/>',
   money: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
 };
-const TAB_NAMES: Record<Tab, string> = { shop: 'Shop', shelves: 'Shelves', orders: 'Orders', money: 'Money' };
+const TAB_NAMES: Record<Tab, string> = { shop: 'Shop', shelves: 'Shelves', orders: 'Orders', stock: 'Stock', money: 'Money' };
 
 function renderTabs() {
   const badge: Partial<Record<Tab, number>> = {
     shop: (isOpenHour(now()) ? state.questions.length : 0) + state.lots.filter((l) => l.boxed).map((l) => l.orderId).filter((v, i, a) => a.indexOf(v) === i).length,
+    stock: expiringSoon(state, now()).length,
   };
-  $('tabs').innerHTML = (['shop', 'shelves', 'orders', 'money'] as Tab[]).map((k) =>
+  $('tabs').innerHTML = (['shop', 'shelves', 'orders', 'stock', 'money'] as Tab[]).map((k) =>
     `<button data-act="tab:${k}" class="${tab === k && !collapsed ? 'on' : ''}" aria-label="${TAB_NAMES[k]}"><svg viewBox="0 0 24 24">${ICONS[k]}</svg>${TAB_NAMES[k]}${badge[k] ? `<span class="dot">${badge[k]}</span>` : ''}</button>`).join('');
 }
 
 // ---------- panels ----------
+const X_ICON = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
+const BACK_ICON = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>`;
+const BULB = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>`;
+const CHECK = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>`;
+const PLUS = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`;
+const CLOCK = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
+const LEAF = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/></svg>`;
+const HOURGLASS = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9"/></svg>`;
+const REPEAT = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h12M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4"/></svg>`;
+const WARN = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20zM12 10v5M12 18h.01"/></svg>`;
+
 function renderPanel() {
   const p = $('panel');
   p.classList.toggle('collapsed', collapsed);
-  if (collapsed) { scene.setInset(70); return; }
-  const keepScroll = p.scrollTop;
-  p.innerHTML = tab === 'shop' ? shopPanel() : tab === 'shelves' ? shelvesPanel() : tab === 'orders' ? ordersPanel() : moneyPanel();
+  p.classList.toggle('tall', tab === 'shelves' || tab === 'orders' || tab === 'stock');
+  if (collapsed) { scene.setInset(70); shownTab = null; return; }
+  const view = tab + (tab === 'shelves' && selSlot !== null ? ':pick' : '');
+  const fresh = shownTab !== view;
+  const keepScroll = fresh ? 0 : p.scrollTop;
+  p.innerHTML = tab === 'shop' ? shopPanel() : tab === 'shelves' ? shelvesPanel() : tab === 'orders' ? ordersPanel() : tab === 'stock' ? stockPanel() : moneyPanel();
   p.scrollTop = keepScroll;
+  if (fresh) { shownTab = view; p.classList.remove('enter'); void p.offsetWidth; p.classList.add('enter'); }
   requestAnimationFrame(() => scene.setInset(p.offsetHeight + 70));
+}
+
+const head = (title: string, sub = '', back = '') => `<div class="phead">${back ? `<button class="btn x" data-act="${back}" aria-label="Back">${BACK_ICON}</button>` : ''}<div class="grow"><h2>${title}</h2>${sub ? `<div class="muted">${sub}</div>` : ''}</div><button class="btn x" data-act="close" aria-label="Close ${title} and go back to the shop">${X_ICON}</button></div>`;
+const profitEach = (pid: string) => {
+  const v = round2(state.prices[pid] - PRODUCT_BY_ID[pid].cost);
+  return `<span class="chip2 ${v < 0 ? 'lossc' : 'gain'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))} profit each</span>`;
+};
+function stockBar(pid: string): string {
+  const have = okStock(state, pid), goal = PRODUCT_BY_ID[pid].goodDay;
+  const pct = Math.min(100, Math.round((have / goal) * 100));
+  const word = have === 0 ? 'Out of stock' : have < goal * 0.3 ? `Low: ${have}` : `${have} in stock`;
+  return `<div class="stock"><div class="sbar ${have === 0 ? 'out' : have < goal * 0.3 ? 'low' : ''}" role="img" aria-label="${word}"><i style="width:${pct}%"></i></div><span>${word}</span></div>`;
+}
+const lifeChip = (pid: string) => `<span class="life">${PRODUCT_BY_ID[pid].lasts === null ? LEAF : CLOCK} ${lifeLabel(pid)}</span>`;
+function expBadge(pid: string): string {
+  const b = expiryBadge(state, pid, now());
+  return b ? `<span class="exp ${b.days === 0 ? 'now' : ''}">${HOURGLASS} ${b.text}</span>` : '';
+}
+const repeatChip = (pid: string) => {
+  const so = findStanding(state, pid);
+  return so && !standingAt(so, nextRunAfter(now())).cancelled ? `<span class="chip2 rep">${REPEAT} Repeats · ${standingAt(so, nextRunAfter(now())).qty}</span>` : '';
+};
+
+function hintCard(): string {
+  const h = nextHint(state, now());
+  const btn = h.cta ? `<button class="btn primary slim" data-act="${h.cta.act}">${h.cta.label}</button>` : '';
+  return `<div class="hint" role="note"><div class="hico">${BULB}</div><div class="hbody"><div class="hlab">Do this now</div><div class="htext">${h.text}</div></div></div>${btn}`;
+}
+
+// ----- customer requests -----
+function requestsBlock(): string {
+  const t = now();
+  const l = requestList(state, t);
+  if (!l.open.length && !l.waiting.length && !l.handled.length) return '';
+  const when = (ts?: number) => (ts ? `last asked ${dayName(ts)} ${hhmm(ts)}` : '');
+  const row = (r: ReqRow, quiet: boolean) => `<div class="req ${quiet ? 'quiet' : ''}"><span class="rico" aria-hidden="true">${r.open ? WARN : CHECK}</span>
+    <div class="grow"><b>${r.name}</b> <span class="muted">· ${r.asked} customer${r.asked === 1 ? '' : 's'} asked${r.lastTs ? ' · ' + when(r.lastTs) : ''}</span>
+    <div class="rstate">${r.open ? 'Still to do' : r.state === 'onshelf' ? 'Handled' : 'On the way'}: ${r.label}</div></div>
+    ${r.action ? `<button class="btn small" data-act="${r.action.act}">${r.action.label}</button>` : ''}</div>`;
+  let h = `<h2 class="sec">Customers asked for</h2>`;
+  h += l.open.map((r) => row(r, false)).join('');
+  if (l.waiting.length || l.handled.length) {
+    h += `<div class="grp">Handled or on the way</div>`;
+    h += l.waiting.map((r) => row(r, true)).join('');
+    h += l.handled.slice(0, 3).map((x) => `<div class="req quiet"><span class="rico" aria-hidden="true">${CHECK}</span><div class="grow"><b>${x.label}</b><div class="rstate muted">${x.asked} asked · ${dayName(x.ts)} ${hhmm(x.ts)}</div></div></div>`).join('');
+  }
+  h += `<div class="muted rule">${REQUEST_RULE}</div>`;
+  return h;
+}
+
+function questionCard(): string {
+  const q = state.questions[0];
+  const v = describe(state, q);
+  let status = '';
+  if (q.kind === 'req' && q.item) {
+    const st = requestState(state, q.item, now());
+    const asked = (state.requests[q.item] ?? 0) - (state.reqBase?.[q.item] ?? 0);
+    status = `<div class="qstat">${st.state === 'onshelf' ? CHECK : WARN} ${st.label}${asked ? ` · ${asked} asked so far` : ''}</div>`;
+  }
+  return `<div class="qcard"><div class="qtop">${portrait(v.who)}<div class="qbody"><div class="qwho">${PERSON} ${v.who}${state.questions.length > 1 ? ` · ${state.questions.length - 1} more waiting` : ''}</div><div class="bubble">${v.text}</div></div></div>${status}
+    ${v.answers.map((a, i) => `<button class="ans a${i}" data-act="ans:${q.id}:${i}">${ANS_ICONS[i]}<span>${a}</span>${CHEV}</button>`).join('')}</div>`;
 }
 
 function shopPanel(): string {
@@ -141,79 +238,216 @@ function shopPanel(): string {
       <button class="btn primary" data-act="open">Open the doors</button>`;
     return h;
   }
-  if (open && state.questions.length) {
-    const q = state.questions[0];
-    const v = describe(state, q);
-    h += `<div class="qcard"><div class="qtop">${portrait(v.who)}<div class="qbody"><div class="qwho">${PERSON} ${v.who}${state.questions.length > 1 ? ` · ${state.questions.length - 1} more waiting` : ''}</div><div class="bubble">${v.text}</div></div></div>
-      ${v.answers.map((a, i) => `<button class="ans a${i}" data-act="ans:${q.id}:${i}">${ANS_ICONS[i]}<span>${a}</span>${CHEV}</button>`).join('')}</div>`;
-  }
+  const hint = nextHint(state, t);
+  if (open && state.questions.length) h += questionCard();
+  else h += hintCard();
   h += `<div class="kv"><span>${open ? `Open until ${CLOSE_HOUR}:00` : `Closed. Opens ${String(OPEN_HOUR).padStart(2, '0')}:00`}</span><b>${tot.sales > 0 ? 'Today ' + money(tot.sales) : 'No sales yet today'}</b></div>`;
-  if (open) {
+  if (open && hint.id !== 'serve') {
     const n = rushSize(state, t);
     h += canServe(state, t)
-      ? `<div class="card"><div class="qtop">${ownerPortrait}<div class="qbody"><div class="bubble">A queue is forming at the till: about ${n} customers.</div></div></div>
-        <button class="btn primary" data-act="serve" ${state.energy < 2 ? 'disabled' : ''}>Serve the queue yourself · 2 energy</button>
-        <div class="muted" style="margin-top:6px">Serving sells more this hour and you hear more from customers.</div></div>`
-      : `<p>You already served this hour.</p>`;
-  } else {
-    h += `<p>The shop is closed. Good time to set tomorrow's shelves and place orders.</p>`;
+      ? `<div class="card"><div class="bubble sm">About ${n} customers are at the till. You can serve them yourself; it needs 2 energy.</div>
+        <button class="btn primary" data-act="serve" ${state.energy < 2 ? 'disabled' : ''}>Serve the queue · 2 energy</button></div>`
+      : `<div class="muted" style="margin:2px 0 8px">You already served the queue this hour.</div>`;
   }
-  h += `<h2 style="margin-top:6px">Chores</h2>`;
-  h += choreRow('Clean the floors', `Dirt ${Math.round(state.dirt)}%`, state.dirt >= 5, 'clean');
-  h += choreRow('Take out the garbage', `Garbage ${Math.round(state.garbage)}%`, state.garbage >= 5, 'garbage');
+  h += `<h2 class="sec">Chores</h2>`;
+  h += choreRow('Clean the floors', state.dirt >= 5 ? `Dirt ${Math.round(state.dirt)}%` : 'Spotless', state.dirt >= 5, 'clean', 'Clean');
+  h += choreRow('Take out the garbage', state.garbage >= 5 ? `Garbage ${Math.round(state.garbage)}%` : 'Nothing to take out', state.garbage >= 5, 'garbage', 'Take out');
   const boxed = [...new Set(state.lots.filter((l) => l.boxed).map((l) => l.orderId))];
   if (boxed.length) {
     for (const id of boxed) {
       const names = state.lots.filter((l) => l.orderId === id && l.boxed).map((l) => PRODUCT_BY_ID[l.pid].name).join(', ');
-      h += choreRow(`Unpack delivery #${id}`, `${names}. Cannot be sold until unpacked.`, true, `unpack:${id}`);
+      h += choreRow(`Unpack delivery #${id}`, `${names}. It cannot be sold until unpacked.`, true, `unpack:${id}`, 'Unpack');
     }
   } else h += `<div class="row"><div class="grow"><b>Deliveries</b><div class="sub">Nothing waiting in boxes.</div></div></div>`;
-  const req = Object.entries(state.requests).sort((a, b) => b[1] - a[1]);
-  if (req.length) {
-    h += `<h2 style="margin-top:10px">Customers asked for</h2><div class="muted" style="font-size:14px">${req.map(([id, n]) => `${REQUEST_ITEMS.find((r) => r.id === id)!.name} ×${n}`).join(' · ')}</div>`;
-  }
+  h += requestsBlock();
   return h;
 }
-function choreRow(title: string, sub: string, enabled: boolean, act: string): string {
-  return `<div class="row"><div class="grow"><b>${title}</b><div class="sub">${sub}</div></div>
-    <button class="btn small" data-act="${act}" ${enabled && state.energy >= 1 ? '' : 'disabled'}>1 energy</button></div>`;
+function choreRow(title: string, sub: string, enabled: boolean, act: string, verb: string): string {
+  const need = state.energy < 1;
+  return `<div class="row"><div class="grow"><b>${title}</b><div class="sub">${sub}${enabled && need ? ' · needs 1 energy' : ''}</div></div>
+    <button class="btn small act" data-act="${act}" ${enabled && !need ? '' : 'disabled'}>${enabled ? verb : 'Done'}${enabled ? '<span class="en">1 energy</span>' : ''}</button></div>`;
+}
+
+// ----- chips -----
+function catChips(active: string, act: string, counts: Record<string, number> = {}): string {
+  const all = [{ id: 'all', name: 'All' }, ...CATEGORIES];
+  return `<div class="chips2" role="tablist">${all.map((c) => `<button role="tab" aria-selected="${active === c.id}" class="cc ${active === c.id ? 'on' : ''}" data-act="${act}:${c.id}">${c.name}${counts[c.id] ? `<span class="n">${counts[c.id]}</span>` : ''}</button>`).join('')}</div>`;
+}
+
+// ----- shelves: view A = the spots, view B = pick a product for one spot -----
+function spotTile(i: number): string {
+  const pid = state.plan[i];
+  const changed = state.plan[i] !== state.shelves[i];
+  const rep = pid && findStanding(state, pid) ? `<span class="rbadge" aria-label="Repeat order set">${REPEAT}</span>` : '';
+  const inner = pid
+    ? `${productIcon(pid)}<span class="nm">${PRODUCT_BY_ID[pid].name}</span>`
+    : `<span class="plus">${PLUS}</span><span class="nm">Empty</span>`;
+  const isNew = i >= state.shelves.length;
+  return `<button class="spot ${pid ? '' : 'empty'} ${popSlot === i ? 'pop' : ''}" data-act="spot:${i}" aria-label="Shelf ${i + 1}: ${pid ? PRODUCT_BY_ID[pid].name : 'empty'}. Tap to choose a product.">
+    <span class="no">${i + 1}</span>${rep}${inner}${isNew ? '<span class="new">From 07:00</span>' : changed && pid ? '<span class="new">New</span>' : ''}</button>`;
+}
+
+function addSpotTile(): string {
+  const cost = nextSpotCost(state);
+  if (cost === null) return `<div class="spot full" aria-label="All ${MAX_SLOTS} spots bought"><span class="nm">Max ${MAX_SLOTS} spots</span></div>`;
+  const can = state.cash >= cost;
+  return `<button class="spot add ${can ? '' : 'cant'}" data-act="addspot" aria-label="Add shelf spot for ${money(cost, 0)}${can ? '' : ', not enough cash yet'}">
+    <span class="plus">${PLUS}</span><span class="nm">Shelf spot</span><span class="price">${money(cost, 0)}</span><span class="why">${can ? 'Tap to buy' : 'Not enough cash'}</span></button>`;
 }
 
 function shelvesPanel(): string {
-  const changed = state.plan.some((p, i) => p !== state.shelves[i]);
-  let h = `<h2>Shelves</h2><p>${changed ? '<span class="tag warn">New plan starts at 07:00</span> ' : ''}Pick what goes on each of your ${SHELF_SLOTS} shelves for tomorrow. If you skip a night, the last plan stays. Prices change at once.</p>`;
-  for (let i = 0; i < SHELF_SLOTS; i++) {
-    const pid = state.plan[i];
-    const p = pid ? PRODUCT_BY_ID[pid] : null;
-    h += `<div class="row"><div class="grow"><select data-slot="${i}" aria-label="Shelf ${i + 1}">
-        <option value="">Shelf ${i + 1}: empty</option>
-        ${PRODUCTS.map((x) => `<option value="${x.id}" ${x.id === pid ? 'selected' : ''}>${i + 1}. ${x.name}</option>`).join('')}
-      </select>
-      ${p ? `<div class="sub">Cost ${money(p.cost)} · usual ${money(p.usual)} · in stock ${okStock(state, p.id)}</div>` : '<div class="sub">Nothing sells from an empty shelf.</div>'}</div>
-      ${p ? `<div class="step"><button class="btn small" data-act="price:${p.id}:-0.1" aria-label="Lower price">−</button><span class="v">${money(state.prices[p.id])}</span><button class="btn small" data-act="price:${p.id}:0.1" aria-label="Raise price">+</button></div>` : ''}</div>`;
+  return selSlot !== null ? pickPanel(selSlot) : spotsPanel();
+}
+
+function spotsPanel(): string {
+  const n = state.plan.length;
+  const empties = state.plan.filter((x) => !x).length;
+  const changed = state.plan.some((x, i) => x !== state.shelves[i]);
+  let h = head('Your shelves', changed ? 'Changes start at 07:00. Prices change at once.' : 'This is what sells from 07:00 tomorrow.');
+  if (buyConfirm) {
+    const cost = nextSpotCost(state)!;
+    h += `<div class="card confirm"><b>Add shelf spot ${n + 1} for ${money(cost, 0)}?</b><div class="sub">It starts working tomorrow at 07:00. You have ${money(state.cash, 0)}.</div>
+      <div class="two"><button class="btn primary" data-act="buyspot">Buy for ${money(cost, 0)}</button><button class="btn ghost" data-act="buycancel">Not now</button></div></div>`;
+  } else {
+    h += `<div class="helpline" aria-live="polite">${empties ? `${empties} empty spot${empties === 1 ? '' : 's'}. Tap a spot to choose what goes there.` : 'All spots are full. Tap a spot to change it.'}</div>`;
   }
+  h += `<div class="spots">${Array.from({ length: n }, (_, i) => spotTile(i)).join('')}${addSpotTile()}</div>`;
+  h += `<div class="sticky"><button class="btn primary" data-act="close">Done${empties ? `: ${empties} spot${empties === 1 ? '' : 's'} still empty` : ': shelves are set'}</button></div>`;
   return h;
 }
 
-function arrivalLabel(ts: number) { return `${dayName(ts)} ${hhmm(ts)}`; }
+function pickCard(p: (typeof PRODUCTS)[number], slot: number): string {
+  const at = state.plan.indexOf(p.id);
+  const here = at === slot;
+  return `<button class="pcard ${here ? 'sel' : ''}" data-act="place:${slot}:${p.id}" aria-label="${p.name}${at >= 0 ? ', now on shelf ' + (at + 1) : ''}. Put on shelf ${slot + 1}">
+    ${productIcon(p.id)}<b>${p.name}</b>${lifeChip(p.id)}${profitEach(p.id)}${stockBar(p.id)}${expBadge(p.id)}
+    ${at >= 0 ? `<span class="onshelf">${CHECK} ${here ? 'Here now' : 'Shelf ' + (at + 1)}</span>` : ''}${repeatChip(p.id)}</button>`;
+}
+
+function pickPanel(slot: number): string {
+  const cur = state.plan[slot];
+  const counts: Record<string, number> = {};
+  let h = head(`Shelf ${slot + 1}`, cur ? `${PRODUCT_BY_ID[cur].name} goes here. Pick another to swap.` : 'Empty. Pick a product to put here.', 'spotback');
+  if (cur) {
+    const p = PRODUCT_BY_ID[cur];
+    h += `<div class="card detail"><div class="dtop">${productIcon(cur, 'big')}<div class="grow"><b>${p.name}</b><div class="sub">You pay ${money(p.cost)} each</div>${profitEach(cur)}</div></div>
+      <div class="priceRow"><span>You sell at</span><div class="step"><button class="btn small" data-act="price:${cur}:-0.1" aria-label="Lower price by 10 cents">−</button><span class="v">${money(state.prices[cur])}</span><button class="btn small" data-act="price:${cur}:0.1" aria-label="Raise price by 10 cents">+</button></div></div>
+      <button class="btn ghost" data-act="clearSlot:${slot}">Take it off shelf ${slot + 1}</button></div>`;
+  }
+  for (const p of PRODUCTS) if (state.plan.includes(p.id)) counts[p.cat] = (counts[p.cat] ?? 0) + 1;
+  h += catChips(shelfCat, 'scat', counts);
+  h += `<div class="pgrid">${PRODUCTS.filter((p) => shelfCat === 'all' || p.cat === shelfCat).map((p) => pickCard(p, slot)).join('')}</div>`;
+  return h;
+}
+
+// ----- orders -----
+function standingEditor(pid: string): string {
+  const p = PRODUCT_BY_ID[pid];
+  const so = findStanding(state, pid);
+  const t = now();
+  const from = nextRunAfter(t);
+  const eff = so ? standingAt(so, from) : null;
+  const qty = soDraft?.pid === pid ? soDraft.qty : eff?.qty ?? 10;
+  const days = soDraft?.pid === pid ? soDraft.days : eff?.days ?? EVERY_DAY;
+  const arrive = p.fresh ? morningAfter(from, 0) : morningAfter(from, 2);
+  const names = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  const every = days.length === 7;
+  const exists = !!so && !standingAt(so, from).cancelled;
+  return `<div class="card editor"><div class="dtop">${productIcon(pid, 'big')}<div class="grow"><b>Repeat order: ${p.name}</b><div class="sub">${SUPPLIER.name} · ${money(p.cost)} each, no discount</div></div></div>
+    <div class="priceRow"><span>Amount each run</span><div class="step"><button class="btn small" data-act="soq:-5" aria-label="5 fewer" ${qty <= 5 ? 'disabled' : ''}>−5</button><span class="v">${qty}</span><button class="btn small" data-act="soq:5" aria-label="5 more">+5</button></div></div>
+    <div class="muted" style="margin:6px 0 4px">Which days</div>
+    <div class="days"><button class="dchip wide ${every ? 'on' : ''}" data-act="sod:all" aria-pressed="${every}">Every day</button>
+      ${order.map((d) => `<button class="dchip ${days.includes(d) ? 'on' : ''}" data-act="sod:${d}" aria-pressed="${days.includes(d)}" aria-label="${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d]}">${names[d]}</button>`).join('')}</div>
+    <div class="facts"><div>${CLOCK}<span>Placed at 06:00 and paid then: <b>${money(standingCostPerRun(pid, qty))}</b> a run</span></div>
+      <div>${CLOCK}<span>First run ${arrivalPhrase(t, from)}. Arrives ${arrivalPhrase(t, arrive)}.</span></div>
+      ${lastsUntil(pid, arrive) ? `<div>${HOURGLASS}<span>${lastsUntil(pid, arrive)}</span></div>` : `<div>${LEAF}<span>Long life</span></div>`}
+      <div class="muted">If cash is short on the day, that run is skipped. Changes start at the next run.</div></div>
+    <button class="btn primary" data-act="sosave" ${days.length ? '' : 'disabled'}>${exists ? 'Save change' : 'Start repeating'}</button>
+    <div class="two">${exists ? `<button class="btn ghost" data-act="socancel:${pid}">Cancel repeat order</button>` : ''}<button class="btn ghost" data-act="soclose">Close</button></div></div>`;
+}
+
+function standingSection(): string {
+  const list = (state.standing ?? []).filter((o) => !standingAt(o, nextRunAfter(now())).cancelled);
+  const t = now();
+  if (!list.length && !(state.standingLog ?? []).length) return '';
+  let perDay = 0;
+  let h = `<h2 class="sec">${REPEAT} Standing orders</h2>`;
+  for (const o of list) {
+    const eff = standingAt(o, nextRunAfter(t));
+    const cost = standingCostPerRun(o.pid, eff.qty);
+    perDay += (cost * eff.days.length) / 7;
+    const nr = nextStandingRun(o, t);
+    const dnames = eff.days.length === 7 ? 'Every day' : [1, 2, 3, 4, 5, 6, 0].filter((d) => eff.days.includes(d)).map((d) => ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][d]).join(' ');
+    h += `<div class="card srow ${eff.paused ? 'paused' : ''}"><button class="sinfo" data-act="soedit:${o.pid}" aria-label="Edit repeat order for ${PRODUCT_BY_ID[o.pid].name}">
+      ${productIcon(o.pid)}<div class="grow"><b>${PRODUCT_BY_ID[o.pid].name} ×${eff.qty}</b><div class="sub">${dnames} · ${SUPPLIER.name}</div>
+      <div class="sub">${eff.paused ? 'Paused' : nr ? 'Next run ' + arrivalPhrase(t, nr).replace(/ \(.*/, '') : 'No run planned'} · ${money(cost)} a run</div></div></button>
+      <button class="btn small tog" data-act="sopause:${o.pid}" aria-pressed="${!eff.paused}">${eff.paused ? 'Resume' : 'Pause'}</button></div>`;
+  }
+  if (list.length) h += `<div class="kv"><span>Standing orders cost about</span><b>${money(perDay)} a day</b></div>`;
+  const skipped = (state.standingLog ?? []).filter((r) => !r.ok && t - r.ts < 3 * DAY_MS).slice(0, 2);
+  for (const r of skipped) h += `<div class="req"><span class="rico">${WARN}</span><div class="grow"><b>${PRODUCT_BY_ID[r.pid].name} order skipped</b><div class="rstate">Not enough cash for ${money(r.cost)} · ${dayName(r.ts)} 06:00</div></div></div>`;
+  return h;
+}
 
 function ordersPanel(): string {
+  const t = now();
   const lines = PRODUCTS.map((p) => ({ pid: p.id, qty: draft[p.id] ?? 0 }));
   const q = orderQuote(lines);
-  let h = `<h2>${SUPPLIER.name}</h2><p>You pay when you order. Fresh goods arrive next morning at 07:00, the rest in 2 days. ${money(400, 0)}+ saves 4%, ${money(800, 0)}+ saves 7%. Deliveries arrive in boxes: unpack them in the Shop tab.</p>`;
-  for (const p of PRODUCTS) {
-    const inc = incomingStock(state, p.id), box = boxedStock(state, p.id);
-    h += `<div class="row"><div class="grow"><b>${p.name}</b> <span class="muted">${money(p.cost)} each</span>
-      <div class="sub">Have ${okStock(state, p.id)}${box ? ` · ${box} in boxes` : ''}${inc ? ` · ${inc} coming` : ''} · sells ~${p.goodDay}/day · ${p.fresh ? 'next morning' : '2 days'}</div></div>
-      <div class="step"><button class="btn small" data-act="qty:${p.id}:-10" aria-label="Order 10 fewer ${p.name}">−10</button><span class="v">${draft[p.id] ?? 0}</span><button class="btn small" data-act="qty:${p.id}:10" aria-label="Order 10 more ${p.name}">+10</button></div></div>`;
+  const nextTier = q.pct === 0 ? { min: 400, pct: 4 } : q.pct === 4 ? { min: 800, pct: 7 } : null;
+  const freshAt = morningAfter(t, 0), slowAt = morningAfter(t, 2);
+  const counts: Record<string, number> = {};
+  for (const p of PRODUCTS) if ((draft[p.id] ?? 0) > 0) counts[p.cat] = (counts[p.cat] ?? 0) + 1;
+  if (soEdit) return head('Repeat order', 'Placed for you every morning at 06:00.', 'soclose') + standingEditor(soEdit);
+  let h = head(SUPPLIER.name, 'You pay now. Boxes arrive later and need unpacking in the Shop tab.');
+  h += `<div class="deal">${nextTier ? `Spend ${money(nextTier.min, 0)} to save ${nextTier.pct}%. You are at ${money(q.gross, 0)}.` : `Best discount reached: you save ${q.pct}%.`}
+    <div class="sbar teal"><i style="width:${Math.min(100, (q.gross / 800) * 100)}%"></i></div></div>`;
+  h += standingSection();
+  h += `<h2 class="sec">Products</h2>` + catChips(orderCat, 'ocat', counts);
+  h += `<div class="ogrid">`;
+  for (const p of PRODUCTS.filter((x) => orderCat === 'all' || x.cat === orderCat)) {
+    const inc = incomingStock(state, p.id), box = boxedStock(state, p.id), n = draft[p.id] ?? 0;
+    const arrive = p.fresh ? freshAt : slowAt;
+    const last = lastsUntil(p.id, arrive);
+    h += `<div class="ocard ${n ? 'has' : ''}">
+      <div class="otop">${productIcon(p.id)}<div><b>${p.name}</b><div class="sub">${money(p.cost)} each</div></div></div>
+      ${profitEach(p.id)}
+      ${stockBar(p.id)}
+      <div class="sub">${box ? `${box} in boxes · ` : ''}${inc ? `${inc} on the way · ` : ''}sells ~${p.goodDay}/day</div>
+      <div class="life2">${lifeChip(p.id)}</div>
+      ${expBadge(p.id)}
+      <span class="chip2 when">${CLOCK} Arrives ${arrivalPhrase(t, arrive)}</span>
+      <div class="sub lastsline">${last ? HOURGLASS + ' ' + last : LEAF + ' Long life: no rush'}</div>
+      <div class="step full"><button class="btn small" data-act="qty:${p.id}:-10" aria-label="Order 10 fewer ${p.name}" ${n ? '' : 'disabled'}>−10</button><span class="v">${n}</span><button class="btn small" data-act="qty:${p.id}:10" aria-label="Order 10 more ${p.name}">+10</button></div>
+      <button class="btn ghost rep" data-act="soedit:${p.id}">${REPEAT} ${findStanding(state, p.id) ? 'Repeat settings' : 'Repeat daily'}</button>
+    </div>`;
   }
+  h += `</div>`;
   const open = state.orders.filter((o) => !o.arrived);
   if (open.length) {
-    h += `<h2 style="margin-top:14px">On the way</h2>`;
-    for (const o of open) h += `<div class="row"><div class="grow"><b>Order #${o.id}</b><div class="sub">${o.lines.map((l) => `${l.qty} ${PRODUCT_BY_ID[l.pid].name}`).join(', ')}</div></div><div><b>${arrivalLabel(o.arriveTs)}</b><div class="sub">paid ${money(o.total)}</div></div></div>`;
+    h += `<h2 class="sec">On the way</h2>`;
+    for (const o of open) h += `<div class="card route ${popOrder === o.id ? 'pop' : ''}"><div class="icons">${o.lines.map((l) => productIcon(l.pid, 'mini')).join('')}</div><div class="grow"><b>Order #${o.id}${o.standing ? ' · repeat' : ''}</b><div class="sub">${o.lines.map((l) => `${l.qty} ${PRODUCT_BY_ID[l.pid].name}`).join(', ')}</div></div><div class="eta"><span class="chip2 when">${CLOCK} ${arrivalPhrase(t, o.arriveTs)}</span><div class="sub">paid ${money(o.total)}</div></div></div>`;
   }
-  h += `<div class="sticky"><div class="kv"><span>Order total${q.pct ? ` (−${q.pct}%)` : ''}</span><b>${money(q.total)}</b></div>
-    <button class="btn primary" data-act="order" ${q.total <= 0 ? 'disabled' : ''}>Pay and place order</button></div>`;
+  h += `<div class="sticky"><div class="kv"><span>Order total${q.pct ? ` (−${q.pct}% discount)` : ''}</span><b>${money(q.total)}</b></div>
+    <button class="btn primary" data-act="order" ${q.total <= 0 ? 'disabled' : ''}>${q.total <= 0 ? 'Add products to order' : `Pay ${money(q.total)} and order`}</button></div>`;
+  return h;
+}
+
+// ----- stock (back room) -----
+function stockPanel(): string {
+  const t = now();
+  const rows = PRODUCTS.map((p) => ({ p, total: state.lots.filter((l) => l.pid === p.id).reduce((a, l) => a + l.qty, 0), badge: expiryBadge(state, p.id, t) }))
+    .filter((r) => r.total > 0)
+    .sort((a, b) => (a.badge?.days ?? 9) - (b.badge?.days ?? 9) || (b.badge?.qty ?? 0) - (a.badge?.qty ?? 0) || a.p.name.localeCompare(b.p.name));
+  let h = head('Back room', rows.some((r) => r.badge) ? 'Food that expires soon is at the top.' : 'All stock, with when it expires.');
+  if (!rows.length) return h + `<div class="card"><b>The back room is empty.</b><div class="sub">Order goods in the Orders tab.</div></div>`;
+  for (const { p, total, badge } of rows) {
+    const bs = batchesOf(state, p.id, t);
+    const onShelf = state.shelves.includes(p.id);
+    h += `<div class="card stk ${badge ? (badge.days === 0 ? 'urgent' : 'soon') : ''}">
+      <div class="dtop">${productIcon(p.id)}<div class="grow"><b>${p.name} · ${total}</b><div class="sub">${lifeChip(p.id)} · ${onShelf ? 'on a shelf' : 'not on a shelf'}</div></div>${badge ? `<span class="exp ${badge.days === 0 ? 'now' : ''}">${HOURGLASS} ${badge.days === 0 ? 'Today' : 'Tomorrow'}</span>` : ''}</div>
+      <div class="batches">${bs.map((b) => `<div class="batch ${b.when && b.when.days <= 1 ? 'hot' : ''}"><span>${b.qty}${b.boxed ? ' in boxes' : ''}</span><span>${b.when ? `expire ${b.when.days <= 1 ? b.when.text : 'after ' + b.when.text}` : 'long life'}</span></div>`).join('')}</div></div>`;
+  }
   return h;
 }
 
@@ -224,39 +458,73 @@ function moneyPanel(): string {
   const od = overdraftDaysLeft(state, t);
   const days = [...state.days.slice(-6), { ...state.today, dayNo: state.dayNo, ts: t }];
   const max = Math.max(100, ...days.map((d) => d.sales));
-  let h = `<h2>Money</h2>
-    <div class="kv"><span>Cash</span><b class="${state.cash < 0 ? 'neg' : ''}">${money(state.cash)}</b></div>
-    <div class="kv"><span>Today so far: sales</span><b>${money(tot.sales)}</b></div>
-    <div class="kv"><span>Today so far: profit</span><b class="${tot.profit < 0 ? 'neg' : 'pos'}">${money(tot.profit)}</b></div>
-    <div class="kv"><span>Money tied up in stock</span><b>${money(stockValue(state))}</b></div>
-    <div class="kv"><span>Next bills (rent + electricity)</span><b>${money(bills.total)} in ${bills.inDays} day${bills.inDays === 1 ? '' : 's'}</b></div>
-    ${od !== null ? `<div class="kv"><span class="neg">Overdraft: days left</span><b class="neg">${od}</b></div><p>The bank charges 0.5% a day. Get above $0 within 7 days or the shop goes bankrupt.</p>` : ''}
-    <div class="kv"><span>Reputation</span><b>${Math.round(state.rep)} / 100</b></div>
-    <h2 style="margin-top:10px">Sales, last days</h2>
+  const covered = state.cash >= bills.total;
+  let h = head('Money');
+  h += `<div class="tiles">
+    <div class="tile big"><span>Cash</span><b class="${state.cash < 0 ? 'neg' : ''}">${money(state.cash)}</b></div>
+    <div class="tile"><span>Profit today</span><b class="${tot.profit < 0 ? 'neg' : 'pos'}">${tot.profit < 0 ? '−' : '+'}${money(Math.abs(tot.profit))}</b></div>
+    <div class="tile"><span>Sales today</span><b>${money(tot.sales)}</b></div>
+    <div class="tile"><span>Stock on hand</span><b>${money(stockValue(state))}</b></div>
+    <div class="tile"><span>Reputation</span><b>${Math.round(state.rep)} / 100</b></div></div>
+    <div class="card bill"><div><b>Next bills: ${money(bills.total)}</b><div class="sub">Rent and electricity, due in ${bills.inDays} day${bills.inDays === 1 ? '' : 's'}</div></div><span class="chip2 ${covered ? 'gain' : 'lossc'}">${covered ? `${CHECK} Cash covers it` : 'Not enough cash yet'}</span></div>
+    ${od !== null ? `<div class="banner red inline"><b>Overdraft: ${od} day${od === 1 ? '' : 's'} left.</b> The bank charges 0.5% a day. Get above $0 or the shop goes bankrupt.</div>` : ''}
+    <h2 class="sec">Sales, last days</h2>
     <div class="chart">${days.map((d) => `<div class="c"><div class="b ${d.soldOut.length ? 'out' : ''}" style="height:${Math.max(3, (d.sales / max) * 78)}px" title="${money(d.sales, 0)}"></div>${dayName(d.ts).slice(0, 2)}</div>`).join('')}</div>
     <div class="muted">Striped bar: something sold out that day.</div>`;
   return h;
 }
 
+// ---------- skip-ahead popover (small, next to the clock) ----------
+function renderPop() {
+  const el = $('pop');
+  if (!skipOpen) { el.innerHTML = ''; return; }
+  const t = now();
+  jump = clampChoice(t, jump);
+  const prev = describeJump(t, jump);
+  const stepOk = (dh: number, dd: number) => {
+    if (dd) { const want = jump.dayOffset + dd; return want >= 0 && want <= MAX_JUMP_DAYS && clampChoice(t, { dayOffset: want, hour: jump.hour }).dayOffset === want; }
+    const total = jump.dayOffset * 24 + jump.hour + dh;
+    const c = { dayOffset: Math.floor(total / 24), hour: ((total % 24) + 24) % 24 };
+    return c.dayOffset <= MAX_JUMP_DAYS && jumpDelta(t, c) !== null;
+  };
+  const clock = $('p-clock').getBoundingClientRect(), app = $('app').getBoundingClientRect();
+  const w = Math.min(316, app.width - 20);
+  const left = Math.max(10, Math.min(clock.left - app.left, app.width - w - 10));
+  const top = clock.bottom - app.top + 10;
+  const caret = Math.max(18, Math.min(w - 30, clock.left - app.left + 30 - left));
+  el.innerHTML = `<div class="popback" data-act="skipClose"></div>
+    <div class="popover" role="dialog" aria-label="Skip ahead" style="left:${left}px;top:${top}px;width:${w}px;--caret:${caret}px">
+      <div class="ph"><b>Skip ahead</b><button class="btn x" data-act="skipClose" aria-label="Close skip ahead">${X_ICON}</button></div>
+      <div class="quick"><button class="btn" data-act="skip:1">+1 hour</button><button class="btn" data-act="skip:24">+1 day</button><button class="btn" data-act="skip:168">+1 week</button></div>
+      <div class="pick">
+        <div class="pk"><span class="pl">Day</span><div class="stp"><button class="btn" data-act="jd:-1" aria-label="Earlier day" ${stepOk(0, -1) ? '' : 'disabled'}>‹</button><b>${dayLabel(t, jump.dayOffset)}</b><button class="btn" data-act="jd:1" aria-label="Later day" ${stepOk(0, 1) ? '' : 'disabled'}>›</button></div></div>
+        <div class="pk"><span class="pl">Time</span><div class="stp"><button class="btn" data-act="jh:-1" aria-label="One hour earlier" ${stepOk(-1, 0) ? '' : 'disabled'}>‹</button><b>${String(jump.hour).padStart(2, '0')}:00</b><button class="btn" data-act="jh:1" aria-label="One hour later" ${stepOk(1, 0) ? '' : 'disabled'}>›</button></div></div>
+      </div>
+      <div class="prev" aria-live="polite">${prev ? `<b>${prev.title}</b><span>${prev.detail}</span>` : '<span>Pick a time later than now.</span>'}</div>
+      <button class="btn primary slim" data-act="jumpGo" ${prev ? '' : 'disabled'}>${prev ? prev.title : 'Jump'}</button>
+    </div>`;
+}
+
 // ---------- overlays ----------
 function renderOverlay() {
   const o = $('overlay');
-  if (state.bankrupt && overlay !== 'skip') overlay = 'bankrupt';
+  if (state.bankrupt) overlay = 'bankrupt';
   if (overlay === 'none') { o.innerHTML = ''; return; }
   if (overlay === 'report' && pendingReport) o.innerHTML = reportHtml(pendingReport);
   else if (overlay === 'bankrupt') o.innerHTML = bankruptHtml();
-  else if (overlay === 'skip') {
-    o.innerHTML = `<div class="sheet"><h2>Skip ahead</h2><p class="muted">Test control. Jumps the shop clock forward and works out everything that happened, hour by hour. You are "away" while it runs.</p>
-      <button class="btn" data-act="skip:1">+1 hour</button><button class="btn" data-act="skip:24">+1 day</button><button class="btn" data-act="skip:168">+1 week</button>
-      <button class="btn" data-act="skipClose" style="background:none">Cancel</button></div>`;
-  } else o.innerHTML = '';
+  else o.innerHTML = '';
 }
 
 function ln(a: string, b = '', cls = '') { return `<div class="ln ${cls}"><span>${a}</span><span>${b}</span></div>`; }
 
 function reportHtml(r: Report): string {
   const lost = r.lost;
-  let h = `<div class="receipt"><h1>WHILE YOU WERE AWAY</h1><div class="c">${stamp(r.fromTs)} → ${stamp(r.toTs)}</div><div class="c">${r.hours} hours · ${(r.hours / 24).toFixed(1)} days</div><hr>`;
+  const wasteCost = r.expired.reduce((a, e) => a + e.cost, 0);
+  const billsTotal = r.bills.reduce((a, b) => a + b.amount, 0);
+  const profit = r.sales - r.cogs - wasteCost - billsTotal - r.interest;
+  const d = r.cashEnd - r.cashStart;
+  let h = `<div class="receipt"><h1>WHILE YOU WERE AWAY</h1><div class="c">${stamp(r.fromTs)} → ${stamp(r.toTs)}</div><div class="c">${r.hours} hours · ${(r.hours / 24).toFixed(1)} days</div>
+    <div class="rsum"><div><span>Sales</span><b>${money(r.sales, 0)}</b></div><div><span>Profit</span><b class="${profit < 0 ? 'loss' : ''}">${profit < 0 ? '−' : '+'}${money(Math.abs(profit), 0)}</b></div><div><span>Cash now</span><b>${money(r.cashEnd, 0)}</b></div></div><hr>`;
   h += ln('Customers', String(r.customers)) + ln('Items sold', String(r.units)) + ln('SALES', money(r.sales), 'big');
   h += '<hr>';
   const soldPids = new Set(r.soldOut.map((x) => x.pid));
@@ -264,10 +532,10 @@ function reportHtml(r: Report): string {
   if (r.soldOut.length) {
     h += `<div class="warn">SOLD OUT</div>`;
     const seen = new Set<string>();
-    for (const s of r.soldOut) {
-      const key = s.pid + new Date(s.at).toDateString();
+    for (const sd of r.soldOut) {
+      const key = sd.pid + new Date(sd.at).toDateString();
       if (seen.has(key)) continue; seen.add(key);
-      h += ln(`${PRODUCT_BY_ID[s.pid].name} ran out ${dayName(s.at)} ~${hhmm(s.at + HOUR_MS)}`, '', 'warn');
+      h += ln(`${PRODUCT_BY_ID[sd.pid].name} ran out ${dayName(sd.at)} ~${hhmm(sd.at + HOUR_MS)}`, '', 'warn');
     }
   }
   if (emptyAll.length) h += `<div class="warn">Empty all day: ${emptyAll.join(', ')}</div>`;
@@ -284,8 +552,19 @@ function reportHtml(r: Report): string {
     const agg: Record<string, { q: number; c: number }> = {};
     for (const e of r.expired) { const a = (agg[e.pid] ??= { q: 0, c: 0 }); a.q += e.qty; a.c += e.cost; }
     for (const [pid, a] of Object.entries(agg)) h += ln(`${PRODUCT_BY_ID[pid].name} ×${a.q}`, '-' + money(a.c), 'loss');
+    h += ln('Money lost to waste', '-' + money(wasteCost), 'loss big');
   } else h += `<div>Nothing expired.</div>`;
   h += '<hr>';
+  if (r.standing?.length) {
+    h += `<div>REPEAT ORDERS</div>`;
+    let spent = 0;
+    for (const x of r.standing) {
+      if (x.ok) { spent += x.cost; h += ln(`${PRODUCT_BY_ID[x.pid].name} ×${x.qty} (${dayName(x.ts)})`, '-' + money(x.cost)); }
+      else h += `<div class="warn">${PRODUCT_BY_ID[x.pid].name} order skipped: not enough cash for ${money(x.cost)} (${dayName(x.ts)} 06:00)</div>`;
+    }
+    if (spent > 0) h += ln('Bought by repeat orders', '-' + money(spent), 'big');
+    h += '<hr>';
+  }
   if (r.bills.length) {
     h += `<div>BILLS PAID</div>`;
     for (const b of r.bills) h += ln(`${b.name} (${dayName(b.ts)})`, '-' + money(b.amount));
@@ -293,16 +572,21 @@ function reportHtml(r: Report): string {
   if (r.interest > 0) h += ln('Overdraft interest', '-' + money(r.interest), 'loss');
   h += '<hr>';
   const reqs = Object.entries(r.requests);
-  h += `<div>CUSTOMERS SAID</div>`;
-  if (!reqs.length && !r.questionsLeft) h += `<div class="note">Nobody said much.</div>`;
-  for (const [id, n] of reqs) h += ln(`Asked for ${REQUEST_ITEMS.find((x) => x.id === id)!.name}`, `×${n}`);
+  const rl = requestList(state, now());
+  const rows = new Map([...rl.open, ...rl.waiting].map((x) => [x.id, x] as const));
+  h += `<div>CUSTOMERS ASKED FOR</div>`;
+  if (!reqs.length && !r.questionsLeft && !r.handled?.length) h += `<div class="note">Nobody said much.</div>`;
+  for (const [id, n] of reqs) {
+    const row = rows.get(id);
+    const done = r.handled?.find((x) => x.id === id);
+    h += ln(REQUEST_ITEMS.find((x) => x.id === id)!.name, `${n} asked`);
+    h += `<div class="note">${done ? `Handled: ${done.sold} sold since it went on the shelf.` : row ? `${row.open ? 'Still to do' : row.state === 'onshelf' ? 'Handled' : 'On the way'}: ${row.label}.` : 'Handled.'}</div>`;
+  }
+  for (const x of r.handled ?? []) if (!(id => reqs.some(([k]) => k === id))(x.id)) h += `<div class="note">Requests for ${(PRODUCT_BY_ID[REQUEST_ITEMS.find((q) => q.id === x.id)?.pid ?? '']?.name ?? x.id).toLowerCase()}: handled, ${x.sold} sold since.</div>`;
   if (r.questionsLeft) h += ln('Questions left at the till', String(r.questionsLeft));
-  if (r.deliveries.length) h += `<div class="warn" style="margin-top:6px">${r.deliveries.length} deliver${r.deliveries.length === 1 ? 'y' : 'ies'} arrived in boxes.</div>`;
+  h += `<div class="note">${REQUEST_RULE}</div>`;
+  if (r.deliveries.length) h += `<div class="warn" style="margin-top:6px">${r.deliveries.length} deliver${r.deliveries.length === 1 ? 'y' : 'ies'} arrived in boxes. Unpack them in the Shop tab.</div>`;
   h += '<hr>';
-  const d = r.cashEnd - r.cashStart;
-  const wasteCost = r.expired.reduce((a, e) => a + e.cost, 0);
-  const billsTotal = r.bills.reduce((a, b) => a + b.amount, 0);
-  const profit = r.sales - r.cogs - wasteCost - billsTotal - r.interest;
   h += `<div>PROFIT</div>` + ln('Sales', money(r.sales)) + ln('Goods sold (what they cost you)', '-' + money(r.cogs), 'loss');
   if (wasteCost > 0) h += ln('Goods thrown out', '-' + money(wasteCost), 'loss');
   if (billsTotal > 0) h += ln('Bills', '-' + money(billsTotal));
@@ -342,7 +626,7 @@ function flash(msg: string) {
   toastTimer = window.setTimeout(hideToast, 3500);
 }
 
-function refresh() { renderHud(); renderTabs(); renderPanel(); renderOverlay(); updateScene(); save(); }
+function refresh() { renderHud(); renderTabs(); renderPanel(); renderOverlay(); renderPop(); updateScene(); save(); }
 
 function afterAdvance(presence: Presence, steps: number) {
   if (!steps) return;
@@ -365,16 +649,24 @@ function runClock(forceAway = false) {
   return steps;
 }
 
+function clearPopsLater() {
+  window.setTimeout(() => { popSlot = null; popOrder = null; }, 800);
+}
+function resetViews() { selSlot = null; buyConfirm = false; soEdit = null; soDraft = null; }
+
 document.addEventListener('click', (ev) => {
   const el = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
   if (!el) return;
   const [act, a, b] = el.dataset.act!.split(':');
   const t = now();
   let msg = '';
+  let toTop = false;
   switch (act) {
     case 'tab':
       if (tab === a && !collapsed) collapsed = true; else { tab = a as Tab; collapsed = false; }
+      resetViews();
       break;
+    case 'close': collapsed = true; resetViews(); break;
     case 'open': {
       { const inp = document.getElementById('shopname') as HTMLInputElement | null; state.shopName = (inp?.value || '').trim().slice(0, 18) || 'Corner Shop'; } const r = openingCrowd(state, t); if (r.ok) { scene.rush(Math.min(6, r.customers ?? 6)); } msg = r.msg; break; }
     case 'serve': { const r = serveRush(state, t); if (r.ok) scene.rush(Math.min(6, r.customers ?? 4)); msg = r.msg; break; }
@@ -382,37 +674,87 @@ document.addEventListener('click', (ev) => {
     case 'garbage': msg = takeOutGarbage(state, t).msg; break;
     case 'unpack': msg = unpackOrder(state, t, Number(a)).msg; break;
     case 'ans': msg = answer(state, Number(a), Number(b), t); break;
+    case 'dismissReq': msg = dismissRequest(state, a).msg; break;
     case 'price': { const pid = a; setPrice(state, pid, state.prices[pid] + Number(b)); break; }
+    case 'fixprice': { tab = 'shelves'; collapsed = false; resetViews(); const i = state.plan.indexOf(a); selSlot = i >= 0 ? i : null; toTop = true; break; }
+    // shelves
+    case 'spot': selSlot = Number(a); buyConfirm = false; toTop = true; break;
+    case 'spotback': selSlot = null; toTop = true; break;
+    case 'scat': shelfCat = a; break;
+    case 'place': {
+      const slot = Number(a);
+      setPlanSlot(state, slot, b);
+      popSlot = slot; clearPopsLater(); selSlot = null; toTop = true;
+      msg = `${PRODUCT_BY_ID[b].name} goes on shelf ${slot + 1} from 07:00.`;
+      break;
+    }
+    case 'clearSlot': { setPlanSlot(state, Number(a), null); popSlot = Number(a); clearPopsLater(); selSlot = null; toTop = true; msg = `Shelf ${Number(a) + 1} is empty from 07:00.`; break; }
+    case 'addspot': {
+      const cost = nextSpotCost(state);
+      if (cost !== null && state.cash < cost) msg = `A new shelf spot costs ${money(cost, 0)}. You have ${money(Math.max(0, state.cash), 0)}.`;
+      else buyConfirm = cost !== null;
+      break;
+    }
+    case 'buycancel': buyConfirm = false; break;
+    case 'buyspot': { const r = buySpot(state); buyConfirm = false; if (r.ok) { popSlot = state.plan.length - 1; clearPopsLater(); } msg = r.msg; break; }
+    // orders
+    case 'ocat': orderCat = a; break;
     case 'qty': draft[a] = Math.max(0, (draft[a] ?? 0) + Number(b)); break;
     case 'order': {
       const r = placeOrder(state, t, PRODUCTS.map((p) => ({ pid: p.id, qty: draft[p.id] ?? 0 })));
-      if (r.ok) draft = {};
+      if (r.ok) { draft = {}; popOrder = state.orders[state.orders.length - 1].id; clearPopsLater(); }
       msg = r.msg; break;
     }
-    case 'reportClose': overlay = 'none'; pendingReport = null; break;
-    case 'skipClose': overlay = 'none'; break;
-    case 'skip': {
-      state.skipMs += Number(a) * HOUR_MS;
-      overlay = 'none';
-      lastTick = Date.now();
-      hideToast();
-      runClock(true);
+    // standing orders
+    case 'soedit': {
+      const so = findStanding(state, a);
+      const eff = so ? standingAt(so, nextRunAfter(t)) : null;
+      soEdit = a; soDraft = { pid: a, qty: eff?.qty ?? 10, days: eff ? [...eff.days] : [...EVERY_DAY] };
+      tab = 'orders'; collapsed = false; toTop = true; break;
+    }
+    case 'soq': if (soDraft) soDraft.qty = Math.max(5, Math.min(500, soDraft.qty + Number(a))); break;
+    case 'sod': if (soDraft) {
+      if (a === 'all') soDraft.days = [...EVERY_DAY];
+      else { const d = Number(a); soDraft.days = soDraft.days.includes(d) ? soDraft.days.filter((x) => x !== d) : [...soDraft.days, d].sort(); }
+    } break;
+    case 'sosave': if (soDraft) { msg = setStanding(state, t, soDraft.pid, { qty: soDraft.qty, days: soDraft.days, paused: false }).msg; soEdit = null; soDraft = null; } break;
+    case 'socancel': msg = cancelStanding(state, t, a).msg; soEdit = null; soDraft = null; break;
+    case 'soclose': soEdit = null; soDraft = null; break;
+    case 'sopause': {
+      const so = findStanding(state, a);
+      if (so) { const eff = standingAt(so, nextRunAfter(t)); msg = setStanding(state, t, a, { paused: !eff.paused }).msg; }
       break;
     }
-    case 'restart': state = fresh(); draft = {}; overlay = 'none'; pendingReport = null; tab = 'shop'; collapsed = false; break;
+    case 'reportClose': overlay = 'none'; pendingReport = null; break;
+    // skip-ahead popover
+    case 'skipClose': skipOpen = false; break;
+    case 'skip': doSkip(Number(a) * HOUR_MS); break;
+    case 'jd': case 'jh': {
+      if (act === 'jd') jump = clampChoice(t, { dayOffset: jump.dayOffset + Number(a), hour: jump.hour });
+      else { const total = jump.dayOffset * 24 + jump.hour + Number(a); jump = clampChoice(t, { dayOffset: Math.floor(total / 24), hour: ((total % 24) + 24) % 24 }); }
+      break;
+    }
+    case 'jumpGo': {
+      const delta = jumpDelta(t, jump);
+      if (delta === null) msg = 'That time has already passed. Pick a later time.';
+      else doSkip(delta);
+      break;
+    }
+    case 'restart': state = fresh(); draft = {}; overlay = 'none'; pendingReport = null; tab = 'shop'; collapsed = false; skipOpen = false; resetViews(); break;
   }
   refresh();
+  if (toTop) $('panel').scrollTop = 0;
   if (msg) flash(msg);
 });
 
-document.addEventListener('change', (ev) => {
-  const el = ev.target as HTMLSelectElement;
-  if (el.dataset.slot !== undefined) {
-    setPlanSlot(state, Number(el.dataset.slot), el.value || null);
-    refresh();
-    flash('Shelf plan saved. It applies at 07:00.');
-  }
-});
+function doSkip(ms: number) {
+  state.skipMs += ms;
+  skipOpen = false;
+  overlay = 'none';
+  lastTick = Date.now();
+  hideToast();
+  runClock(true);
+}
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { runClock(); refresh(); } else save(); });
 window.addEventListener('pagehide', save);

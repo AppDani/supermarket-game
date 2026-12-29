@@ -7,7 +7,7 @@ A phone-only business game for adults: start alone in a tiny corner shop and gro
 
 ## First playable test (spec section 13)
 
-Growth step 1 only: the tiny shop, alone, 8 products, as a 3D model you can turn (one finger) and zoom (pinch).
+Growth step 1 only: the tiny shop, alone, 10 shelf spots (up to 18) and 18 products, as a 3D model you can turn (one finger) and zoom (pinch).
 The question it answers: after leaving, do you want to come back and see what happened?
 
 ### Run it
@@ -21,8 +21,16 @@ The game saves by itself in the browser (localStorage). To start over, clear the
 
 ### Hidden skip-ahead
 
-Press and hold the clock (top right) for about half a second. Choose +1 hour, +1 day or +1 week.
+Press and hold the clock for about half a second. A small popover opens next to it: +1 hour, +1 day, +1 week, or pick a day and an hour ("Jump to tomorrow 07:00"). It never goes backwards.
 The shop then works out everything that happened, hour by hour, and shows the "While you were away" receipt.
+
+### What is in the game now
+
+- Shelves: tap a spot, pick a product (filter chips Fresh, Dairy, Pantry, Home). Buy more spots (up to 18) with "+ Shelf spot"; they work from 07:00 the next morning.
+- Orders: product cards with profit, stock, shelf life, delivery day and "Will last until"; "Repeat daily" sets up a standing order (06:00, chosen days, skipped when cash is short).
+- Stock (back room): batches by expiry date, soonest first. The oldest is sold first.
+- Customer requests: each one shows where it stands and clears itself after a full day on the shelf.
+- "Do this now" hint on the main screen.
 
 ### Other commands
 
@@ -34,7 +42,7 @@ npm run e2e     # plays the game in headless Chromium at 390x844 and saves scree
 
 ### Code layout
 
-- `src/sim/`: the shop simulation as plain functions (no rendering). Seeded and deterministic.
+- `src/sim/`: the shop simulation as plain functions (no rendering). Seeded and deterministic. Also `timejump.ts` (skip-ahead), `hints.ts`, `requests.ts`, `expiry.ts`.
 - `src/scene/shop.ts`: the three.js shop.
 - `src/main.ts`: panels, HUD, receipts, saving.
 - `tests/`: simulation tests. `e2e/play.mjs`: scripted playthrough.
