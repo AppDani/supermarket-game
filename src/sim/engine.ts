@@ -473,6 +473,8 @@ export function takeOutGarbage(s: GameState, now: number): ActionResult {
 export function openingCrowd(s: GameState, now: number): ActionResult & { sales?: number; customers?: number } {
   if (s.opened) return fail('Already opened.');
   s.opened = true;
+  regenEnergy(s, now);
+  s.energy = Math.max(0, s.energy - 2); // serving a rush costs 2
   const rng = mulberry32(hash(s.seed, 4242));
   const sold: Record<string, number> = {};
   const res = sellBatch(s, OPENING_CROWD, rng, null, sold);
