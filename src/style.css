@@ -71,7 +71,7 @@ select option { color: #111; }
 #tabs button svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #tabs button.on { color: var(--amber); }
 #tabs button.on::after { content: ""; position: absolute; bottom: 4px; width: 28px; height: 3px; border-radius: 2px; background: var(--amber); }
-#tabs .dot { position: absolute; top: 6px; right: 28%; background: var(--amber); color: var(--amber-ink); border-radius: 9px; min-width: 18px; height: 18px; font-size: 12px; line-height: 18px; text-align: center; }
+#tabs .dot { position: absolute; top: 6px; right: 28%; background: var(--amber); color: var(--amber-ink); border-radius: 9px; min-width: 20px; height: 20px; font-size: 13px; line-height: 20px; text-align: center; }
 
 #toast { position: absolute; left: 14px; right: 14px; bottom: calc(76px + 52vh); text-align: center; pointer-events: none; opacity: 0; transition: opacity .25s;
   background: rgba(10, 14, 26, .92); border-radius: 14px; padding: 10px 14px; font-weight: 600; font-size: 14px; }
