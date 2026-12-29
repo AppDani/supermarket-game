@@ -1,0 +1,161 @@
+# Supermarket business game: spec for version 1 (approved 2026-12-29)
+
+Approved by my owner on 2026-12-29. The game has no name yet; that comes with the design stage.
+
+Lines marked **(you)** are what you told me. Everything else is my proposal, and approving the spec approves it. Change anything you like.
+
+## 1. The idea
+
+You open a tiny neighborhood market with little cash and nobody to help. **(you)** You decide everything: what to buy, what to sell, for how much, and when to grow. **(you)** The shop runs on a real clock, so it keeps trading when you close the game. **(you)** Every visit starts with the results of your last decisions.
+
+- **For:** adults who like business and strategy. **(you)**
+- **Teaches:** managing cash and profit, and why a busy shop can still go broke.
+- **Later:** a chain across the city, then the whole city as a mayor with a business mind. **(you)**
+
+**It fails if** it feels like homework, if it is only tapping chores, or if the player can't tell why they made or lost money.
+
+## 2. Where and how it is played
+
+- Phone only **(you)**, held upright, playable with one hand: tap, and drag to arrange shelves.
+- The shop is a small 3D model seen from above at an angle, which you can turn and zoom with one finger. **(you, added 2026-12-29)** It is drawn with ink outlines and flat shading to match the graphic novel characters. The look is sleek stylised 3D everywhere, characters too. **(you, 2026-12-29)** Menus float over the shop as frosted-glass panels.
+- Customers pay at a real counter with a real cashier, never a self-checkout machine. **(you, 2026-12-29)** At the start the cashier is you; later it can be a hire such as Tomás.
+- Opens from a link. Adding it to the home screen makes it feel like an app.
+- Most visits take 2 to 5 minutes, a few times a day. You can enter at any hour and there is always something to do. **(you)**
+
+## 3. The clock
+
+- One real day is one shop day. The shop shows the phone's own date and time.
+- The shop is open 07:00 to 21:00.
+- When you return, the game works out everything that happened while you were away, hour by hour, and shows a short report: sales, what ran out, what expired, bills paid, and what customers said.
+- The very first visit works at any hour: a small opening event brings in about 10 customers, so nobody starts at a closed door.
+
+## 4. The core loop
+
+1. **Read** the report: what happened, and why.
+2. **Decide:** prices, orders, tomorrow's shelves, which customer requests to accept.
+3. **Work** in the shop, if you want to: serve, clean, unpack.
+4. **Leave.** The shop lives with your decisions.
+5. **Return** to the consequences.
+
+| When you enter | What there is to do |
+|---|---|
+| Shop open | Serve customers, answer questions, change prices, handle surprises |
+| Shop closed | Set tomorrow's shelves, order, bargain with suppliers, pay bills |
+| Any time | Study the numbers, check the rival's prices, plan the next growth step |
+
+## 5. The rules
+
+**Shelves**
+- You start with room for 8 products. Each night you decide what goes on the shelves for tomorrow. **(you)** If you skip a night, the last plan stays.
+- Shelves refill from your back room while it has stock. Nothing is ordered for you. **(you)**
+
+**Orders**
+- You pay when you order. Fresh goods arrive the next morning; other goods take about 2 days. **(you)**
+- Three suppliers: a reliable one, a cheap and slow one, and a local one with better quality at a higher price. You can bargain for a discount on bigger orders.
+- Fresh food expires. Food past its date is thrown away, and you lose what you paid.
+
+**Prices and customers**
+- You set every price. Customers compare it with the usual price and with the rival across the street.
+- Customers ask for products to be added, and ask questions. **(you)** Example: "Is this bread from today?" You pick an answer, and an honest one can cost a sale but earn trust.
+- Requests are counted, so you can see whether one person or twenty want oat milk.
+- Reputation, from 0 to 100, decides how many people come in. Full shelves, fair prices, a clean shop and kept promises raise it.
+
+**Working alone**
+- At the start you do everything yourself, from the finances to cleaning and taking out the garbage. **(you)**
+- Physical work uses energy. You hold up to 10 points and regain 1 every 90 minutes. Cleaning, garbage and unpacking cost 1 each; serving a short rush of customers costs 2.
+- Thinking is free: prices, orders, shelves, reports and customer questions never use energy. That is why there is always something to do.
+- A chore takes a few taps. Skipping it has a price: a dirty shop loses reputation, and unpacked goods can't be sold.
+- When you serve in person you sell more and hear more. When you are away the shop still sells, but loses some customers at busy hours.
+
+**Money**
+- Bills come weekly: rent, electricity and, later, wages. **(bills while away: you)**
+- A simple money page shows cash, profit, money tied up in stock, and the next bills.
+- The bank offers one loan at a time, with the full cost shown before you accept.
+
+**Surprises**
+- About 2 or 3 a week, always with a choice: the fridge breaks, a delivery is late, the rival cuts prices, a heat wave sells out the water.
+
+## 6. Growing
+
+| Step | What changes | The lesson | Target pace |
+|---|---|---|---|
+| 1. Alone | Tiny shop, 8 products, all the work | Cash, prices, ordering on time | From day 1 |
+| 2. First employees | Cashier, cleaner, stock clerk, each with a wage and a temperament | When to stop doing everything yourself | About day 5 |
+| 3. Bigger shop | Up to 24 products, more customers, higher rent | Growth needs cash before it pays back | About day 14 |
+| 4. Second branch | You win version 1 | When a business is ready to run without you | About day 30 to 35 |
+
+**Winning:** open the second branch. **(you)** You need the money, a good reputation, and a shop that has made a profit with staff running it. Then you get a summary of your whole journey, and can keep running the shop.
+
+**Losing:** **(you)** when cash drops below zero, the bank covers you with an overdraft that charges interest. You have 7 days to get back above zero. If you don't, the shop goes bankrupt, even while you are away. The game then shows the decisions that led there, and you can start again.
+
+**Difficulty:** one level. The first days are forgiving, and each growth step adds pressure.
+
+## 7. Starting numbers
+
+These are a first guess to be tuned by playing. You start with $3,000.
+
+| Product | You pay | Usual price | Sold on a good day | Lasts | Arrives |
+|---|---|---|---|---|---|
+| Bread | $1.40 | $2.50 | 70 | 2 days | Next morning |
+| Milk | $1.30 | $2.00 | 60 | 7 days | Next morning |
+| Eggs | $2.60 | $3.80 | 30 | 14 days | Next morning |
+| Bananas | $0.90 | $1.60 | 40 | 4 days | Next morning |
+| Water | $0.35 | $1.00 | 60 | Long | 2 days |
+| Pasta | $0.80 | $1.60 | 25 | Long | 2 days |
+| Coffee | $4.80 | $7.50 | 18 | Long | 2 days |
+| Toilet paper | $3.60 | $5.40 | 20 | Long | 2 days |
+
+On a good day about 90 customers spend about $816. After the goods, some waste, and rent ($700 a week) and electricity ($175 a week), about $150 is left. Sales below roughly half of that lose money.
+
+## 8. Notifications
+
+The game sends the player messages. **(you)** Only when something needs a decision:
+
+- The shop went into overdraft, and how many days are left.
+- A product sold out.
+- A delivery arrived.
+
+About 3 a day at most, none at night, and each kind can be turned off. On iPhone, the player must first add the game to the home screen and allow notifications.
+
+## 9. People
+
+All original, all adults, drawn and named in the design stage:
+
+- You, the owner. You choose your name and the shop's name.
+- Three supplier contacts, each with their own way of bargaining.
+- Five regular customers with their own tastes and opinions.
+- The banker, polite and exact.
+- The rival across the street.
+- A small group of people to hire.
+
+**Tone:** grown-up, warm, a little dry. Real dilemmas, no baby talk, no flying coins.
+
+## 10. Language, sound and saving
+
+- **Language:** English first, built so Hebrew and right-to-left screens can be added later. **(you)** Prices in dollars.
+- **Sound:** a door bell, a till, quiet shop noise. No voices. Off with one tap.
+- **Saving:** automatic, on the phone, with an online backup, because iPhone browsers can erase a game that hasn't been opened for a week. No sign-up; the player gets a recovery code.
+
+## 11. What is in version 1, and what is not
+
+**In:** everything above.
+
+**Not in version 1:** the city-wide chain, the mayor game, running two branches, Hebrew, computer and tablet, app stores, playing with others, ads or payments, alcohol and tobacco.
+
+## 12. How to build it
+
+| Way | Good | Bad |
+|---|---|---|
+| A. Everything on the phone | Simplest, no online service | No notifications when closed, and saves can be lost |
+| **B. Game on the phone, small online helper (my pick, now with a 3D shop scene)** | Notifications and backup work, and the game itself stays simple | One small service to set up and look after |
+| C. Everything on a server, with accounts | Hard to cheat, ready for many players | Much more work, running costs, sign-up |
+
+The 3D shop runs in the phone browser with a common free 3D library (three.js), built from simple shapes, so no paid 3D models are needed. It makes the game bigger to download and slower to build than flat screens.
+
+With B, moving the phone's clock forward could cheat. That only spoils the player's own game, so I would accept it. I will show you the helper service and any cost, and set it up only with your OK.
+
+## 13. The first playable test
+
+Step 1 only: the tiny shop, alone, with 8 products, as a simple 3D model you can turn and zoom, placeholder art, and no notifications yet. It includes a hidden "skip ahead" button, so you can feel a week in a few minutes.
+
+**The question it answers:** after leaving, do you want to come back and see what happened? If not, we fix that before building more.

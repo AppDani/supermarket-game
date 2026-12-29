@@ -1,0 +1,168 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Young+Serif&family=Figtree:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:var(--background,#fff);color:var(--foreground,#171717);font-family:var(--font-sans,system-ui,sans-serif)}
+.dir h2{font-size:20px;margin:8px 0 4px}
+.lead{margin:0 0 6px;max-width:70ch;color:var(--muted-foreground,#666);line-height:1.5}
+.tokens{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px;align-items:center}
+.sw{width:84px;border-radius:8px;overflow:hidden;border:1px solid var(--border,#ddd);font-size:11px}
+.sw i{display:block;height:34px}.sw span{display:block;padding:4px 6px;color:var(--muted-foreground,#666)}
+.type{font-size:12px;color:var(--muted-foreground,#666);margin-left:8px;line-height:1.6}
+.phones{display:flex;gap:20px;flex-wrap:wrap}
+.cap{font-size:12.5px;color:var(--muted-foreground,#666);margin:8px 2px 0;max-width:410px;line-height:1.45}
+.phone{width:410px;height:820px;border-radius:44px;padding:10px;background:#26262b;box-sizing:border-box}
+.scr{width:390px;height:800px;border-radius:36px;overflow:hidden;position:relative}
+.C{--street:#1D2540;--deep:#151B30;--lamp:#F4A93B;--glow:#FFF1CC;--sales:#2E7D69;--loss:#C62D23;--warn:#9A530A;--ink:#1B1B1F;
+ background:var(--street);color:#fff;font-family:'Figtree',sans-serif;font-size:15px}
+.C .top{display:flex;justify-content:space-between;align-items:center;padding:20px 20px 0;font-size:14px}
+.C .tag{background:var(--lamp);color:var(--ink);font-weight:800;padding:4px 10px 4px 14px;border-radius:4px;position:relative;font-size:15px}
+.C .tag:before{content:"";position:absolute;left:5px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--street)}
+.C .en{display:flex;align-items:center;gap:6px;font-size:13px}.C .eb{display:flex;gap:2px}.C .eb i{display:block;width:6px;height:14px;border-radius:1px;background:var(--glow)}.C .eb i.off{background:#ffffff33}
+.C h1{font-family:'Young Serif',serif;font-weight:400;font-size:28px;margin:10px 20px 0;line-height:1.15}
+.C .tabs{position:absolute;left:0;right:0;bottom:0;display:flex;background:var(--deep);border-top:1px solid #ffffff1a;padding:0 6px 18px}
+.C .tabs span{flex:1;height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;font-weight:600;color:#ffffffb3}
+.C .tabs span:before{content:"";width:20px;height:3px;border-radius:2px;background:transparent}
+.C .tabs .on{color:var(--lamp)}.C .tabs .on:before{background:var(--lamp)}
+.C .sheet{position:absolute;left:0;right:0;bottom:70px;background:#fff;color:var(--street);border-radius:24px 24px 0 0;padding:18px 20px 16px}
+.C .who{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.C .face{width:36px;height:36px;border-radius:50%;background:#E9B8A8;display:grid;place-items:center;font-weight:800;font-size:14px;color:var(--street)}
+.C .who b{font-family:'Young Serif',serif;font-weight:400;font-size:18px;display:block}.C .who small{font-size:13px;color:#4f5775}
+.C .say{font-size:16px;line-height:1.4;margin:6px 0 12px}
+.C .pills{display:flex;flex-direction:column;gap:8px}
+.C .pill{height:48px;border-radius:14px;border:1.5px solid #c3c8d8;display:flex;align-items:center;padding:0 14px;font-weight:700;font-size:15px}
+.C .pill.k{background:var(--street);color:#fff;border-color:var(--street)}
+.C .stats{display:flex;justify-content:space-between;font-size:13px;color:#4f5775;margin-top:12px}
+.C .receipt{margin:14px 26px 0;background:#fff;color:var(--ink);font-family:'Courier Prime',monospace;font-weight:700;font-size:14px;line-height:1.5;padding:16px 16px 22px;
+ -webkit-mask:linear-gradient(#000 0 0) top/100% calc(100% - 9px) no-repeat,radial-gradient(circle 6px at 50% 100%,#0000 98%,#000) bottom/14px 9px repeat-x}
+.C .receipt .r{display:flex;justify-content:space-between}.C .receipt .bad{color:var(--loss)}
+.C .receipt hr{border:0;border-top:2px dashed #8a8a8a;margin:9px 0}
+.C .receipt .c{text-align:center}
+.C .chart{display:flex;align-items:flex-end;gap:4px;height:64px;margin:6px 0 2px}
+.C .chart i{flex:1;background:var(--ink);border-radius:2px 2px 0 0}
+.C .chart i.out{background:repeating-linear-gradient(135deg,var(--loss) 0 3px,#fff 3px 6px);border:2px solid var(--loss);border-bottom:0;box-sizing:border-box}
+.C .axis{display:flex;justify-content:space-between;font-size:13px;font-weight:400}
+.C .sticker{position:absolute;right:16px;bottom:98px;width:170px;background:var(--lamp);color:var(--ink);padding:12px;font-weight:800;font-size:15px;line-height:1.25;transform:rotate(3deg);border-radius:6px;box-shadow:0 4px 0 #0003}
+.C .shelfwrap{margin:16px 20px 0}
+.C .shelf{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:0 4px;border-bottom:8px solid #8a6a4a;margin-bottom:30px;height:72px;align-items:end;position:relative}
+.C .box{height:58px;border-radius:7px 7px 3px 3px;position:relative;display:flex;justify-content:center;align-items:flex-start;padding-top:6px;font-size:13px;font-weight:700;color:var(--ink)}
+.C .box .pt{position:absolute;bottom:-34px;left:50%;transform:translateX(-50%);background:var(--lamp);color:var(--ink);font-size:13px;font-weight:800;padding:2px 7px;border-radius:3px;white-space:nowrap}
+.C .box.add{border:2px dashed #ffffff80;background:none;color:#fff;align-items:center;padding:0;font-size:14px;height:58px}
+.C .orders{margin:4px 20px 0;background:#ffffff10;border-radius:16px;padding:4px 14px}
+.C .o{display:flex;justify-content:space-between;align-items:center;min-height:48px;border-bottom:1px solid #ffffff1f;font-size:15px}
+.C .o:last-child{border:0}.C .o em{font-style:normal;color:var(--glow);font-size:13px;margin-right:8px}
+.C .go{margin:14px 20px;height:52px;border-radius:16px;background:var(--lamp);color:var(--ink);display:grid;place-items:center;font-weight:800;font-size:16px}
+
+.h{font-size:20px;margin:10px 0 4px}
+.castgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin:12px 0 26px}
+.cc{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--border,#ddd);border-radius:var(--radius,12px);padding:12px}
+.cc svg{flex:none;border-radius:18px}.cc b{font-size:15px;display:block}.cc .role{font-size:12px;color:var(--muted-foreground,#666)}.cc p{margin:4px 0 0;font-size:13px;line-height:1.4}
+.C .tag.neg{background:#C62D23;color:#fff}.C .tag.neg:before{background:#fff}
+.C .body{margin:10px 20px 0;font-size:16px;line-height:1.45;color:#ffffffde}.C .body.small{font-size:14px}
+.C .field{margin:18px 20px 0}.C .field label{font-size:13px;color:#ffffffb3}.C .inp{margin-top:6px;height:52px;border-radius:14px;background:#ffffff14;border:1.5px solid #ffffff40;display:flex;align-items:center;padding:0 14px;font-size:17px}
+.C .cards{display:flex;gap:10px;margin:14px 20px 0}.C .card{flex:1;background:#fff;color:#1B1B1F;border-radius:16px;padding:12px 14px}.C .card small{font-size:13px;color:#4f5775}.C .card b{display:block;font-family:'Young Serif',serif;font-weight:400;font-size:24px;margin-top:2px}
+.C .list{margin:14px 20px 0;background:#ffffff10;border-radius:16px;padding:4px 14px}
+.C .pos{color:#8ED1BE;font-weight:700}.C .muted{color:#ffffffa6;font-size:14px}
+.C .mini{margin:14px 20px 0}.C .mini small{font-size:13px;color:#ffffffb3}
+.C .ghost{margin:14px 20px;height:52px;border-radius:16px;border:1.5px solid #ffffff59;display:grid;place-items:center;font-weight:700}
+.C .sup{margin:8px 20px 0;min-height:64px;border-radius:16px;background:#ffffff10;border:1.5px solid transparent;display:flex;justify-content:space-between;align-items:center;padding:0 14px}
+.C .sup.on{border-color:#F4A93B;background:#F4A93B1a}.C .sup small{display:block;font-size:13px;color:#ffffffb3;margin-top:2px}.C .sup .pr{text-align:right;font-weight:800;font-size:17px}.C .sup .pr small{font-weight:400}
+.C .qty{margin:16px 20px 0;display:flex;align-items:center;justify-content:space-between}.C .q{width:52px;height:52px;border-radius:14px;background:#ffffff1a;display:grid;place-items:center;font-size:22px}
+.C .alert{margin:16px 20px 6px;background:#fff;color:#1B1B1F;border-radius:18px;padding:16px;display:flex;gap:14px;align-items:center}
+.C .alert .days{font-family:'Young Serif',serif;font-size:54px;line-height:1;color:#C62D23}.C .alert b{font-size:17px;display:block}.C .alert small{font-size:13.5px;color:#4f5775;line-height:1.4;display:block;margin-top:6px}
+.C .arrowless{color:#F4A93B;font-weight:700;font-size:14px}
+.C .empty{margin:0 20px;text-align:center;padding:10px}.C .empty b{display:block;font-family:'Young Serif',serif;font-weight:400;font-size:20px}.C .empty span{display:block;margin-top:6px;color:#ffffffc0;line-height:1.45}
+.C .sw2{width:46px;height:28px;border-radius:14px;background:#F4A93B;position:relative}.C .sw2:after{content:"";position:absolute;right:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#1D2540}
+.C .lock{padding:70px 16px 0;text-align:center}.C .lt{font-size:72px;font-weight:300;letter-spacing:-2px}.C .ld{font-size:17px;margin-bottom:40px}
+.C .note{text-align:left;background:#ffffffd9;color:#1B1B1F;border-radius:20px;padding:12px 14px;margin-bottom:10px}.C .note span{display:block;font-size:14.5px;line-height:1.35}.C .note b{font-size:15px}
+.C .nh{display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:4px}.C .nh b{font-size:12px;flex:1}.C .nh .muted{color:#4f5775;font-size:12px}.C .ic{width:20px;height:20px;border-radius:5px;background:#1D2540;border:3px solid #F4A93B;box-sizing:border-box}
+</style></head><body>
+<h2 class="h">The cast</h2><p class="lead">Simple, flat portraits in the night palette, the same style for everyone. All names and people are original. Final art keeps this style, drawn in more detail.</p>
+<div class="castgrid"><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#2E7D69"/><rect x="44" y="58" width="12" height="16" fill="#D9A27E"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#D9A27E"/><path d="M30 38c0-14 10-22 20-22s20 8 20 22c-4-6-10-9-20-9s-16 3-20 9z" fill="#3B2A20"/><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M38 80h24v22H38z" fill="#2E7D69"/></svg><div><b>You, the owner</b><span class="role">Always on screen</span><p>Picks their own name and the shop&#x27;s. Starts alone, does everything.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#6C4A7A"/><rect x="44" y="58" width="12" height="16" fill="#8D5A3B"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#8D5A3B"/><path d="M30 40c0-14 9-22 20-22s20 8 20 22c-5-7-11-10-20-10s-15 3-20 10z" fill="#2A1D16"/><circle cx="50" cy="15" r="7" fill="#2A1D16"/><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/><g fill="none" stroke="#1B1B1F" stroke-width="2"><circle cx="43" cy="43" r="5"/><circle cx="57" cy="43" r="5"/><path d="M48 43h4"/></g></svg><div><b>Ms. Okafor</b><span class="role">Regular</span><p>Retired teacher, comes most evenings. Asks for oat milk, notices dirty floors, tells her friends.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#4A5472"/><rect x="44" y="58" width="12" height="16" fill="#C68B62"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#C68B62"/><path d="M31 42c0-3 1-5 2-7M69 42c0-3-1-5-2-7" stroke="#BFBFBF" stroke-width="5" stroke-linecap="round"/><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M38 48c2 10 7 14 12 14s10-4 12-14c-3 3-7 4-12 4s-9-1-12-4z" fill="#BFBFBF"/></svg><div><b>Mr. Haddad</b><span class="role">Regular</span><p>Pensioner. Bargain hunter, checks every price against the shop across the street.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#F4A93B"/><rect x="44" y="58" width="12" height="16" fill="#F0C7A8"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#F0C7A8"/><path d="M28 42c0-16 10-25 22-25s22 9 22 25v22h-8V40c-4-5-8-7-14-7s-10 2-14 7v24h-8z" fill="#B5523B"/><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg><div><b>Lena</b><span class="role">Regular</span><p>Young parent, in a hurry. Buys milk, bananas and eggs; leaves if the line is long.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#3D6FB5"/><rect x="44" y="58" width="12" height="16" fill="#E3B48F"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#E3B48F"/><g fill="#1B1B1F"><circle cx="34" cy="30" r="8"/><circle cx="44" cy="22" r="9"/><circle cx="56" cy="22" r="9"/><circle cx="66" cy="30" r="8"/></g><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg><div><b>Jules</b><span class="role">Regular</span><p>Student, late nights. Coffee and pasta; first to ask for new products.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#8ED1BE"/><rect x="44" y="58" width="12" height="16" fill="#EBC6A6"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#EBC6A6"/><path d="M30 38c0-14 10-22 20-22s20 8 20 22c-4-6-10-9-20-9s-16 3-20 9z" fill="#6B4E3D"/><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/><g fill="none" stroke="#1B1B1F" stroke-width="2"><circle cx="43" cy="43" r="5"/><circle cx="57" cy="43" r="5"/><path d="M48 43h4"/></g></svg><div><b>Mr. Petrov</b><span class="role">Regular</span><p>Night-shift nurse. Comes at 07:00 sharp for bread and coffee.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#1D2540"/><rect x="44" y="58" width="12" height="16" fill="#B97F59"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#B97F59"/><path d="M30 40c0-14 9-22 20-22s20 8 20 22c-5-7-11-10-20-10s-15 3-20 10z" fill="#1B1B1F"/><circle cx="50" cy="15" r="7" fill="#1B1B1F"/><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg><div><b>Marta, Hillside Wholesale</b><span class="role">Supplier</span><p>Reliable supplier. Fair prices, never late, little room to bargain.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#5A6482"/><rect x="44" y="58" width="12" height="16" fill="#E8BE9C"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#E8BE9C"/><path d="M29 36c0-12 9-19 21-19s21 7 21 19z" fill="#4A3426"/><rect x="48" y="31" width="30" height="5" rx="2" fill="#4A3426"/><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg><div><b>Dex, Dockside Discount</b><span class="role">Supplier</span><p>Cheapest prices, slow deliveries, sometimes short on an order.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#2E7D69"/><rect x="44" y="58" width="12" height="16" fill="#A86B4A"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#A86B4A"/><path d="M28 42c0-16 10-25 22-25s22 9 22 25v22h-8V40c-4-5-8-7-14-7s-10 2-14 7v24h-8z" fill="#2A1D16"/><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg><div><b>Noor, Greenway Farms</b><span class="role">Supplier</span><p>Local farm. Better bread and fruit, higher prices, customers notice.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#151B30"/><rect x="44" y="58" width="12" height="16" fill="#F2CDB0"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#F2CDB0"/><path d="M30 38c0-14 10-22 20-22s20 8 20 22c-4-6-10-9-20-9s-16 3-20 9z" fill="#8A8A8A"/><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M50 74l-4 6 4 16 4-16z" fill="#C62D23"/></svg><div><b>Mr. Ellison, the bank</b><span class="role">Bank</span><p>Polite and exact. Offers loans and runs the overdraft clock.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#C62D23"/><rect x="44" y="58" width="12" height="16" fill="#E0AC86"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#E0AC86"/><path d="M30 38c0-14 10-22 20-22s20 8 20 22c-4-6-10-9-20-9s-16 3-20 9z" fill="#1B1B1F"/><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M50 74l-4 6 4 16 4-16z" fill="#C62D23"/></svg><div><b>Vic Crane, ValuMart</b><span class="role">Rival</span><p>Runs the bigger shop across the street. Cuts prices when you do well.</p></div></div><div class="cc"><svg viewBox="0 0 100 100" width="96" height="96"><rect width="100" height="100" rx="18" fill="#2C3A63"/>
+<path d="M18 100c2-18 15-28 32-28s30 10 32 28z" fill="#F4A93B"/><rect x="44" y="58" width="12" height="16" fill="#C68B62"/>
+<ellipse cx="50" cy="42" rx="18" ry="20" fill="#C68B62"/><g fill="#2A1D16"><circle cx="34" cy="30" r="8"/><circle cx="44" cy="22" r="9"/><circle cx="56" cy="22" r="9"/><circle cx="66" cy="30" r="8"/></g><circle cx="43" cy="44" r="1.8" fill="#1B1B1F"/><circle cx="57" cy="44" r="1.8" fill="#1B1B1F"/>
+<path d="M45 53q5 3 10 0" stroke="#1B1B1F" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M38 80h24v22H38z" fill="#2E7D69"/></svg><div><b>Tomás, Priya and Gus</b><span class="role">Staff, step 2</span><p>Your first hires: cashier, stock clerk, cleaner. Each has a wage and a temperament.</p></div></div></div>
+<h2 class="h">The rest of the screens</h2><p class="lead">Every remaining screen of version 1 in the Corner at dusk look, at real phone width. The three screens you already saw stay as they are.</p>
+<div class="phones"><div><div class="phone"><div class="scr C" style="background:#151B30"><div class="top"><span></span><span>Mon 23:14</span></div>
+<h1 style="margin-top:40px">Your own shop starts here</h1>
+<p class="body">You have $3,000, an empty corner shop and nobody to help. The street is dark, but your first customers are already at the door.</p>
+<div class="field"><label>Your name</label><div class="inp">Dana</div></div>
+<div class="field"><label>Your shop's name</label><div class="inp">Corner 18</div></div>
+<div class="go" style="position:absolute;left:0;right:0;bottom:30px">Open the doors</div></div></div><p class="cap">First visit: works at any hour. A small opening crowd of about 10 customers arrives right away, even at night.</p></div><div><div class="phone"><div class="scr C" style="background:#151B30"><div class="top"><span class="tag">$2,896</span><span>Tue 21:40</span></div><h1>Money</h1>
+<div class="cards"><div class="card"><small>Cash</small><b>$2,896</b></div><div class="card"><small>Tied up in stock</small><b>$1,212</b></div></div>
+<div class="list"><div class="o"><span>This week's profit so far</span><span class="pos">+$612</span></div>
+<div class="o"><span>Rent, due Monday</span><span>$700</span></div>
+<div class="o"><span>Electricity, due Monday</span><span>$175</span></div>
+<div class="o"><span>Cash left after bills</span><b>$2,021</b></div></div>
+<div class="mini"><small>Cash, last 7 days</small><svg viewBox="0 0 350 70" width="350" height="70"><polyline points="0,40 58,34 116,46 174,30 232,52 290,28 350,22" fill="none" stroke="#FFF1CC" stroke-width="3"/><line x1="0" y1="62" x2="350" y2="62" stroke="#ffffff40"/></svg></div>
+<div class="ghost">Talk to the bank about a loan</div><div class="tabs"><span class="">Shop</span><span class="">Shelves</span><span class="">Orders</span><span class="on">Money</span></div></div></div><p class="cap">Money: cash, money stuck in boxes, and the next bills, in plain words. A loan is always one tap away, with its full cost shown first.</p></div><div><div class="phone"><div class="scr C" style="background:#151B30"><div class="top"><span class="tag">$2,896</span><span>Tue 22:10</span></div><h1>Order milk</h1><p class="body" style="margin-bottom:8px">Who do you buy from?</p>
+<div class="sup on"><div><b>Hillside Wholesale</b><small>Marta · never late</small></div><div class="pr">$1.30<small>arrives 07:00</small></div></div>
+<div class="sup"><div><b>Dockside Discount</b><small>Dex · sometimes short</small></div><div class="pr">$1.05<small>arrives Thu</small></div></div>
+<div class="sup"><div><b>Greenway Farms</b><small>Noor · customers love it</small></div><div class="pr">$1.65<small>arrives 07:00</small></div></div>
+<div class="qty"><span class="q">−</span><b>60 bottles</b><span class="q">+</span></div>
+<p class="body small">Milk lasts 7 days. You sold 52 yesterday.</p>
+<div class="go">Order for $78</div><div class="tabs"><span class="">Shop</span><span class="">Shelves</span><span class="on">Orders</span><span class="">Money</span></div></div></div><p class="cap">Suppliers: three people with different prices, speed and quality. The game reminds you how long it lasts and what sold yesterday.</p></div><div><div class="phone"><div class="scr C" style="background:#151B30"><div class="top"><span class="tag neg">−$214</span><span>Fri 08:02</span></div><h1>You are in overdraft</h1>
+<div class="alert"><div class="days">6</div><div><b>days left to get above $0</b><small>Mr. Ellison, the bank: "We cover you for now, at 0.5% a day. After 7 days, we close the account."</small></div></div>
+<p class="body">Ways out:</p>
+<div class="list"><div class="o"><span>Run a sale on slow stock</span><span class="arrowless">Shelves</span></div>
+<div class="o"><span>Skip non-essential orders</span><span class="arrowless">Orders</span></div>
+<div class="o"><span>Take a loan, $1,000</span><span class="arrowless">Bank</span></div></div><div class="tabs"><span class="">Shop</span><span class="">Shelves</span><span class="">Orders</span><span class="on">Money</span></div></div></div><p class="cap">Overdraft warning: the countdown is big and clear, with practical ways out. This is also what the notification opens.</p></div><div><div class="phone"><div class="scr C" style="background:#151B30"><div class="top"><span></span><span>Thu 09:00</span></div>
+<h1 style="margin-top:30px">Corner 18 closed</h1>
+<p class="body">The bank closed the account after 7 days in overdraft. Here's how it happened:</p>
+<div class="receipt" style="margin-top:6px"><div class="c">WHAT WENT WRONG</div><hr>
+<div class="r"><span>Day 9</span><span>Big coffee order</span></div><div class="r"><span>Day 10</span><span>Rent left $40</span></div>
+<div class="r bad"><span>Day 11</span><span>Fridge broke, -$380</span></div><div class="r bad"><span>Day 12</span><span>No milk 2 days</span></div><hr>
+<div>Lesson: keep a week of bills in cash before a big order.</div></div>
+<div class="go" style="position:absolute;left:0;right:0;bottom:30px">Start a new shop</div></div></div><p class="cap">Bankruptcy: no drama, just a receipt of the decisions that led there, one lesson, and a fresh start.</p></div><div><div class="phone"><div class="scr C" style="background:#151B30"><div class="top"><span class="tag">$3,000</span><span>Mon 23:40</span></div><h1>Set up tomorrow</h1>
+<div class="shelfwrap"><div class="shelf"><div class="box add">+ Add</div><div class="box add">+ Add</div><div class="box add">+ Add</div><div class="box add">+ Add</div></div><div class="shelf"><div class="box add">+ Add</div><div class="box add">+ Add</div><div class="box add">+ Add</div><div class="box add">+ Add</div></div></div>
+<div class="empty"><b>Your shelves are empty</b><span>Pick what to sell tomorrow. Fresh goods ordered tonight arrive at 07:00.</span></div>
+<div class="go">Choose products</div><div class="tabs"><span class="">Shop</span><span class="on">Shelves</span><span class="">Orders</span><span class="">Money</span></div></div></div><p class="cap">Empty shelves: an empty screen always says what to do next.</p></div><div><div class="phone"><div class="scr C" style="background:#151B30"><div class="top"><span class="tag">$2,896</span><span>Tue 22:15</span></div><h1>Menu</h1>
+<p class="body small">The shop never pauses. It keeps running on the real clock while you're away.</p>
+<div class="list"><div class="o"><span>Sound</span><span class="sw2 on"></span></div>
+<div class="o"><span>Notifications</span><span class="muted">3 of 4 on</span></div>
+<div class="o"><span>No messages at night</span><span class="muted">22:00 to 08:00</span></div>
+<div class="o"><span>Recovery code</span><span class="muted">K7Q-42M-PX9</span></div>
+<div class="o"><span>How the game works</span><span></span></div>
+<div class="o"><span style="color:#FF8A80">Start over</span><span></span></div></div><div class="tabs"><span class="on">Shop</span><span class="">Shelves</span><span class="">Orders</span><span class="">Money</span></div></div></div><p class="cap">Menu, in place of pause: sound, notifications, quiet hours and the recovery code that brings your shop back on a new phone.</p></div><div><div class="phone"><div class="scr C" style="background:#2C3A63"><div class="lock"><div class="lt">08:02</div><div class="ld">Friday 1 January</div>
+<div class="note"><div class="nh"><span class="ic"></span><b>CORNER 18</b><span class="muted">now</span></div><b>You're $214 in overdraft</b><span>6 days left to get above $0. Tap to see your options.</span></div>
+<div class="note"><div class="nh"><span class="ic"></span><b>CORNER 18</b><span class="muted">13:05 yesterday</span></div><b>Bread sold out</b><span>Customers are leaving empty-handed.</span></div></div></div></div><p class="cap">Notifications on the lock screen: short, specific, and only when a decision is needed.</p></div><div><div class="phone"><div class="scr C" style="background:#1D2540"><div class="top"><span class="tag">$9,120</span><span>Day 33 · Sat 10:00</span></div>
+<h1>Your second shop opens today</h1>
+<svg viewBox="0 0 390 200" width="390" height="200" style="display:block;margin-top:10px"><rect width="390" height="200" fill="#9CC9E8"/>
+<g><rect x="20" y="50" width="160" height="120" fill="#E9E2D6"/><rect x="32" y="62" width="136" height="22" rx="3" fill="#1D2540"/><text x="100" y="78" text-anchor="middle" font-family="Young Serif" font-size="12" fill="#FFF1CC">CORNER 18</text><rect x="34" y="100" width="80" height="60" fill="#FFF1CC"/><rect x="124" y="100" width="40" height="70" fill="#1D2540"/></g>
+<g><rect x="210" y="50" width="160" height="120" fill="#E9E2D6"/><rect x="222" y="62" width="136" height="22" rx="3" fill="#1D2540"/><text x="290" y="78" text-anchor="middle" font-family="Young Serif" font-size="12" fill="#FFF1CC">CORNER 18 · 2</text><rect x="224" y="100" width="80" height="60" fill="#FFF1CC"/><rect x="314" y="100" width="40" height="70" fill="#1D2540"/><rect x="230" y="40" width="120" height="8" fill="#F4A93B"/></g>
+<rect y="170" width="390" height="30" fill="#4A5472"/></svg>
+<div class="receipt" style="margin-top:14px"><div class="c">YOUR JOURNEY</div><hr><div class="r"><span>Day 1</span><span>Alone, $3,000</span></div><div class="r"><span>Day 5</span><span>Hired Tomás</span></div><div class="r"><span>Day 14</span><span>Bigger shop</span></div><div class="r"><span>Day 33</span><span>Second branch</span></div></div>
+<div class="go" style="position:absolute;left:0;right:0;bottom:30px">Keep running my shops</div></div></div><p class="cap">Winning version 1: the second branch opens, with a receipt of your whole journey.</p></div></div></body></html>

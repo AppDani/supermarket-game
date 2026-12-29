@@ -1,0 +1,21 @@
+# Design stage notes
+
+- 2026-12-29 Two directions shown (A Price tag, B After hours); mockup attached on the design item. Owner chose "a mix"; which mix is asked on the item.
+- pixel review (2026-12-29), to apply in the final design:
+  - Design at 390px phone width; minimum text 13px at real size, receipt text bolder or larger.
+  - Tap targets at least 48px tall; the add-shelf tile was too short.
+  - B needs a persistent bottom tab bar (Shop, Shelves, Orders, Money) in the night palette.
+  - Red only for losses, never for the main button; darken loss red to #C62D23. Warning amber text #9A530A.
+  - Chart bars need at least 3:1 contrast; the sold-out dip must be the most visible part.
+  - Customers must not be told apart by colour alone.
+  - pixel prefers B for a calm adult check-in game.
+- 2026-12-29 Owner was unsure about a mix and asked for a third option. Made C "Corner at dusk": B's street and real-clock sky, A's till receipt and amber price tags, with pixel's fixes (390px, 13px+ text, 48px targets, tab bar, red only for losses, striped high-contrast chart). Mockup attached on the design item.
+- 2026-12-29 Owner picked C. Corner at dusk.
+- 2026-12-29 Cast (12 original characters) and remaining screens drawn in C: first visit, money, suppliers, overdraft, bankruptcy, empty shelves, menu, lock-screen notifications, win. Attached on the design item.
+- 2026-12-29 Owner allowed and I created the private repo https://github.com/AppDani/supermarket-game (empty). Owner wants a design change before the playable test; asked what.
+- 2026-12-29 Owner: characters too flat, "put some soul in them", use Magnific. Made 4 test portraits of Ms. Okafor on Magnific (540 credits): painted gouache vs graphic novel ink. Asked owner to pick a style and OK about 1,500-2,000 credits for the rest of the cast.
+- 2026-12-29 Owner: graphic novel style, version 4 (okafor-ink-2) is the best; OK for 1,500-2,000 credits for the cast. Owner also said the game now needs to be 3D; asked what kind.
+- 2026-12-29 Owner chose 3D: the shop as a 3D model you can turn and zoom (spec updated). Cast of 13 portraits drawn in the graphic novel style on Magnific (1,755 credits), files in the chat scratch cast/ folder. 3D shop concept images generated (270 credits).
+- 2026-12-29 Owner did not approve: "the design should be 1000 times more modern". Asked which kind of modern and for a credit budget for new concepts.
+- 2026-12-29 Owner chose: sleek stylised 3D everywhere, characters too; approved ~800 credits. Made modern concepts (675 credits): 2 shop renders, Ms. Okafor and owner in 3D, one full game screen with frosted-glass panels. Files in chat scratch modern/. Total Magnific spend so far 3,240.
+- 2026-12-29 Owner: "a real cashier not a machine". Edited the game screen concept: counter with the owner as cashier (80 credits; 755 of the 800 approved, 3,320 total). Spec updated: no self-checkout, real counter and cashier.
