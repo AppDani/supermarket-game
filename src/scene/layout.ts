@@ -7,10 +7,10 @@ export type Quad = [Pt, Pt, Pt, Pt]; // top-left, top-right, bottom-right, botto
 export const ART_W = 675;
 export const ART_H = 900;
 /** The part of the picture that must stay visible above the bottom panel (the shop, its front and the planters). */
-export const SHOP_TOP = 140;
+export const SHOP_TOP = 143;
 export const SHOP_BOTTOM = 765;
-/** When the panel is tall the shop front slides under it: at least this much of the picture (down to the floor's front corner) stays visible. */
-export const INTERIOR_BOTTOM = 578;
+/** When the panel is tall the shop front slides under it: at least this much of the picture (down to the top of the door) stays visible. */
+export const INTERIOR_BOTTOM = 640;
 
 const lerp = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 /** The part of quad `q` between u0..u1 across and v0..v1 down (bilinear, so slanted shelves stay slanted). */

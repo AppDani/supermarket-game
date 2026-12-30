@@ -198,14 +198,17 @@ export class ShopView {
     const owned = i < o.plan.length, active = i < o.shelves.length;
     const shown = active ? pid : o.plan[i] ?? null;
     const kind = !owned ? (i === o.plan.length ? 'buy' : 'lock') : !shown ? 'empty' : !active ? 'soon' : f < 0.04 ? 'out' : f < 0.3 ? 'low' : 'ok';
-    const sig = `${kind}:${shown}:${i === this.selected}`;
+    const sig = `${kind}:${shown}:${i === this.selected}:${this.showAll}`;
     if (sig === sv.sig) return;
     sv.sig = sig;
-    sv.chip.className = `c3 ${kind}${i === this.selected ? ' sel' : ''}`;
+    sv.chip.className = `c3 ${kind}${i === this.selected ? ' sel' : ''}${this.showAll ? ' all' : ''}`;
     const ic = sv.chip.querySelector('.ic') as HTMLElement;
     ic.innerHTML = kind === 'lock' ? LOCK : kind === 'buy' || kind === 'empty' ? PLUS : shown ? productIcon(shown) : PLUS;
   }
 
+  private showAll = false;
+  /** Show every chip in full (the Shelves tab is open). */
+  setShowAll(v: boolean) { if (v === this.showAll) return; this.showAll = v; this.spots.forEach((s) => (s.sig = '')); if (this.lastOpts) this.update(this.lastOpts); }
   setSelected(i: number) {
     if (i === this.selected) return;
     this.selected = i; this.spots.forEach((s) => (s.sig = ''));
@@ -248,13 +251,14 @@ export class ShopView {
     if (key === this.cache.hour) return;
     this.cache.hour = key;
     const h = o.hour;
-    let m = 0, sc = 'rgba(0,0,0,0)', so = 0;
-    if (!o.open) { m = h >= 21 || h < 5 ? 0.86 : 0.62; }
-    else if (h < 10) { sc = '#ffd8b0'; so = 0.16; }
-    else if (h < 16) { sc = '#cfe2ff'; so = 0.24; }
-    else if (h < 19) { sc = '#ffc890'; so = 0.1; }
-    this.todM.style.opacity = String(m);
-    this.todS.style.background = sc; this.todS.style.opacity = String(so);
+    // [multiply colour, multiply strength, screen colour, screen strength]
+    let m = ['#ffffff', 0], sc = ['#000000', 0];
+    if (!o.open) m = h >= 21 || h < 5 ? ['#2a3f96', 0.92] : ['#4a60b0', 0.7]; // night: deep blue
+    else if (h < 10) { m = ['#ffe3c4', 0.35]; sc = ['#ffd9a8', 0.22]; } // morning: warm and light
+    else if (h < 16) { m = ['#bcd6ff', 0.55]; sc = ['#e3efff', 0.3]; } // midday: cool daylight, not evening
+    else if (h < 19) sc = ['#ffc890', 0.1]; // late afternoon
+    this.todM.style.background = String(m[0]); this.todM.style.opacity = String(m[1]);
+    this.todS.style.background = String(sc[0]); this.todS.style.opacity = String(sc[1]);
   }
 
   // ---- people ----

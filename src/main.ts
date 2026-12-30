@@ -107,6 +107,7 @@ function updateScene() {
   const t = now();
   const fill = state.shelves.map((pid) => (pid ? Math.min(1, okStock(state, pid) / PRODUCT_BY_ID[pid].goodDay) : 0));
   const boxes = state.lots.filter((l) => l.boxed).length;
+  scene.setShowAll(tab === 'shelves' && !collapsed);
   scene.setSelected(tab === 'shelves' && !collapsed && selSlot !== null ? selSlot : -1);
   scene.update({
     shelves: state.shelves, plan: state.plan, fill, dirt: state.dirt, garbage: state.garbage, boxes, shopName: state.shopName ?? 'Corner Shop', hour: new Date(t).getHours() + new Date(t).getMinutes() / 60, open: isOpenHour(t),

@@ -1,8 +1,8 @@
-// Design pass 5 (painted shop) screenshots at 390x844 (DPR 2) plus target|ours side-by-sides. OUT = playable-test-shots-v7.
+// Design pass 6 (polish) screenshots at 390x844 (DPR 2) plus target|ours side-by-sides. OUT = playable-test-shots-v8.
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 const GAME_URL = 'http://localhost:5199/supermarket-game/';
-const OUT = process.env.OUT || '/Users/danielarog/orca/workspaces/supermarket-game/playable-test-shots-v7/';
+const OUT = process.env.OUT || '/Users/danielarog/orca/workspaces/supermarket-game/playable-test-shots-v8/';
 fs.mkdirSync(OUT, { recursive: true });
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const want = (n) => !ONLY.length || ONLY.includes(n);
@@ -81,6 +81,24 @@ const b64 = (f, t) => `data:${t};base64,` + fs.readFileSync(f).toString('base64'
     await shot(page, '03-report');
     await page.evaluate(() => { const o = document.querySelector('.receipt'); if (o) o.scrollTop = 99999; }); await shot(page, '03b-report-bottom', 400);
   }
+  await ctx.close();
+}
+if (want('12-morning')) { // ---- morning, shop open
+  const { ctx, page } = await session(8, 30);
+  await page.waitForTimeout(1500);
+  if (await page.locator('[data-act="open"]').count()) await page.locator('[data-act="open"]').click();
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => { const h = window.__shop; h.state.questions = []; h.refresh(); document.querySelector('[data-act="tab:shop"]')?.click(); });
+  await shot(page, '12-morning', 3500);
+  await ctx.close();
+}
+if (want('13-midday')) {
+  const { ctx, page } = await session(13, 0);
+  await page.waitForTimeout(1500);
+  if (await page.locator('[data-act="open"]').count()) await page.locator('[data-act="open"]').click();
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => { const h = window.__shop; h.state.questions = []; h.refresh(); document.querySelector('[data-act="tab:shop"]')?.click(); });
+  await shot(page, '13-midday', 3500);
   await ctx.close();
 }
 if (want('07-night-closed')) { // ---- night, shop closed

@@ -88,7 +88,8 @@ if (ONLY.includes('2')) try {
   const n = () => page.evaluate(() => window.__shop.state.plan.length);
   const p0 = await plan(), n0 = await n();
   const pos = () => page.locator('.spot').first().boundingBox().then((b) => `${b.x},${b.y}`);
-  await page.locator('[data-act="addspot"]').scrollIntoViewIfNeeded();
+  await page.locator('[data-act="addspot"]').evaluate((el) => el.scrollIntoView({ block: 'center' })); // centre it: the shorter panel would hide it under the sticky Done bar
+  await page.waitForTimeout(700); // let the panel's entry animation settle
   const y0 = await pos();
   await a.shot('bug2-before.png');
   await page.locator('[data-act="addspot"]').first().click({ clickCount: 3, delay: 20 });
