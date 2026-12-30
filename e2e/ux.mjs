@@ -2,10 +2,10 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 
-const GAME_URL = process.env.URL || 'http://localhost:5199/supermarket-game/?q=high';
+const GAME_URL = process.env.URL || 'http://localhost:5199/supermarket-game/';
 const OUT = process.env.OUT || '/Users/danielarog/orca/workspaces/supermarket-game/playable-test-shots-v4/';
 fs.mkdirSync(OUT, { recursive: true });
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 await ctx.addInitScript(() => {
   const R = Date; const base = new R(2026, 11, 29, 17, 40).getTime(); const t0 = R.now();

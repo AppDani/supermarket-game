@@ -3,12 +3,12 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 
-const GAME_URL = process.env.URL || 'http://localhost:5199/supermarket-game/?q=high';
+const GAME_URL = process.env.URL || 'http://localhost:5199/supermarket-game/';
 const OUT = process.env.OUT || '/Users/danielarog/orca/workspaces/supermarket-game/playable-test-shots-v2/playthrough/';
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 // Start the phone clock on a Tuesday at 10:20 (local), then let it run normally.
 await ctx.addInitScript(() => {
@@ -55,22 +55,14 @@ await page.waitForTimeout(2500);
 await click('[data-act="serve"]');
 await shot('served-queue');
 
-// turn the shop with one finger and zoom with a two-finger pinch (real touch events)
-const cam = () => page.evaluate(() => window.__shop.scene.camera.position.toArray().map((v) => +v.toFixed(1)));
-const cdp = await ctx.newCDPSession(page);
-const tp = (id, x, y) => ({ x, y, id });
-console.log('camera start', await cam());
-await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(1, 120, 300)] });
-for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [tp(1, 120 + i * 14, 300)] }); await page.waitForTimeout(30); }
-await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-await page.waitForTimeout(700);
-console.log('camera after one-finger turn', await cam());
-await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(1, 160, 300), tp(2, 230, 300)] });
-for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [tp(1, 160 - i * 8, 300), tp(2, 230 + i * 8, 300)] }); await page.waitForTimeout(30); }
-await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-await page.waitForTimeout(700);
-console.log('camera after pinch zoom-in', await cam());
-await shot('turned-and-zoomed');
+// the picture is fixed (no turning or zoom); a tap on a shelf spot opens its picker
+const chip = async (i) => { const bb = await page.locator('.c3').nth(i).boundingBox(); return { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 }; };
+await click('#tabs button[aria-label="Shop"]'); await click('#tabs button[aria-label="Shop"]');
+await tab('Shop');
+{ const c = await chip(0); await page.mouse.click(c.x, c.y); await page.waitForTimeout(400);
+  console.log('tap on shelf spot 1 opens the picker:', (await page.locator('.pcard').count()) > 0 ? 'yes' : 'NO');
+  await shot('tapped-spot'); await click('[data-act="spotback"]'); await click('[data-act="close"]'); }
+await shot('shop-view');
 await click('#tabs button[aria-label="Shop"]'); // collapse the panel: see the whole shop
 await shot('panel-collapsed');
 await click('#tabs button[aria-label="Shop"]');
@@ -95,10 +87,10 @@ await tab('Money');
 await shot('money');
 await tab('Shop');
 
-// the shop idles for a few seconds: measure smoothness of the 3D scene
+// the shop idles for a few seconds: measure smoothness of the picture and the walking people
 await page.evaluate(() => { window.__shop.scene.frames = 0; window.__shop.scene.maxFrameMs = 0; });
 await page.waitForTimeout(4000);
-console.log('idle 4s', await page.evaluate(() => ({ frames: window.__shop.scene.frames, maxFrameMs: Math.round(window.__shop.scene.maxFrameMs), quality: window.__shop.scene.quality })));
+console.log('idle 4s', await page.evaluate(() => ({ frames: window.__shop.scene.frames, maxFrameMs: Math.round(window.__shop.scene.maxFrameMs)})));
 
 // let the day go by to closing time (skip 1 hour at a time) and plan the night
 console.log('before skip', await st());
@@ -167,7 +159,7 @@ await click('[data-act="restart"]');
 await shot('restarted');
 console.log('after restart', await st());
 
-const perf = await page.evaluate(() => ({ frames: window.__shop.scene.frames, drawCalls: window.__shop.scene.renderer.info.render.calls, triangles: window.__shop.scene.renderer.info.render.triangles }));
+const perf = await page.evaluate(() => ({ frames: window.__shop.scene.frames, dom: document.getElementsByTagName('*').length }));
 console.log('perf', perf);
 console.log('console errors/warnings:', errors.length ? errors : 'none');
 await browser.close();

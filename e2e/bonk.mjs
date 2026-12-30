@@ -4,10 +4,10 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 
-const GAME_URL = process.env.URL || 'http://localhost:5199/supermarket-game/?q=high';
+const GAME_URL = process.env.URL || 'http://localhost:5199/supermarket-game/';
 const OUT = process.env.OUT || '/tmp/bonk-shots/';
 fs.mkdirSync(OUT, { recursive: true });
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch();
 let fails = 0;
 const ONLY = (process.env.ONLY || '123456').split('');
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : '  ' + extra}`); if (!ok) fails++; };

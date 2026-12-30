@@ -7,7 +7,7 @@ A phone-only business game for adults: start alone in a tiny corner shop and gro
 
 ## First playable test (spec section 13)
 
-Growth step 1 only: the tiny shop, alone, 10 shelf spots (up to 18) and 18 products, as a 3D model you can turn (one finger) and zoom (pinch).
+Growth step 1 only: the tiny shop, alone, 10 shelf spots (up to 18) and 18 products, as a fixed painted picture (no turning or zoom).
 The question it answers: after leaving, do you want to come back and see what happened?
 
 ### Run it
@@ -43,6 +43,6 @@ npm run e2e     # plays the game in headless Chromium at 390x844 and saves scree
 ### Code layout
 
 - `src/sim/`: the shop simulation as plain functions (no rendering). Seeded and deterministic. Also `timejump.ts` (skip-ahead), `hints.ts`, `requests.ts`, `expiry.ts`.
-- `src/scene/shop.ts`: the three.js shop.
+- `src/scene/view.ts`: the painted shop (picture, stock layers, people, chips, time of day). `src/scene/layout.ts`: the geometry (shelf regions, paths). `?debug=spots` draws it. `src/art/`: the painted pictures.
 - `src/main.ts`: panels, HUD, receipts, saving.
 - `tests/`: simulation tests. `e2e/play.mjs`: scripted playthrough.

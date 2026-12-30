@@ -1,6 +1,6 @@
 import './style.css';
 import { adoptPlan, nextRev, saveAction } from './sim/savesync';
-import { ShopScene } from './scene/shop';
+import { ShopView } from './scene/view';
 import {
   CATEGORIES, CLOSE_HOUR, ENERGY_MAX, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, SUPPLIER,
 } from './sim/data';
@@ -11,11 +11,9 @@ import {
 } from './sim/engine';
 import { answer, describe } from './sim/questions';
 import type { GameState, Presence, Report } from './sim/types';
-import okaforImg from './assets/okafor.jpg';
 import ownerImg from './assets/owner.jpg';
 import { dayLong, dayName, hhmm, money, stamp } from './ui/format';
 import { productIcon } from './ui/icons';
-import { bustFor } from './scene/portraits';
 import { nextHint } from './sim/hints';
 import { round2 } from './sim/engine';
 import { batchesOf, expiringSoon, expiryBadge, lastsUntil, lifeLabel } from './sim/expiry';
@@ -96,7 +94,7 @@ function adoptNewerSave() {
 }
 
 // ---------- scene ----------
-const scene = new ShopScene($('scene'));
+const scene = new ShopView($('scene'), spotTap);
 (window as any).__shop = {
   get state() { return state; }, scene, now,
   // test hook: put a customer request at the till
@@ -109,8 +107,9 @@ function updateScene() {
   const t = now();
   const fill = state.shelves.map((pid) => (pid ? Math.min(1, okStock(state, pid) / PRODUCT_BY_ID[pid].goodDay) : 0));
   const boxes = state.lots.filter((l) => l.boxed).length;
+  scene.setSelected(tab === 'shelves' && !collapsed && selSlot !== null ? selSlot : -1);
   scene.update({
-    shelves: state.shelves, fill, dirt: state.dirt, garbage: state.garbage, boxes, shopName: state.shopName ?? 'Corner Shop', hour: new Date(t).getHours() + new Date(t).getMinutes() / 60, open: isOpenHour(t),
+    shelves: state.shelves, plan: state.plan, fill, dirt: state.dirt, garbage: state.garbage, boxes, shopName: state.shopName ?? 'Corner Shop', hour: new Date(t).getHours() + new Date(t).getMinutes() / 60, open: isOpenHour(t),
     perHour: isOpenHour(t) ? expectedCustomers(state, t, 'present', false) : 0,
   });
 }
@@ -125,11 +124,17 @@ const ANS_ICONS = [
   `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>`,
 ];
 const CHEV = `<svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`;
-const SILHOUETTE = `<div class="portrait sil"><svg viewBox="0 0 64 64"><circle cx="32" cy="24" r="11" fill="#7b88a8"/><path d="M10 62c0-14 10-20 22-20s22 6 22 20z" fill="#7b88a8"/></svg></div>`;
+// Painted faces for the question card. Known customers keep their own face; anyone else gets the next unused one.
+const FACES = import.meta.glob('./art/faces/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
+const faceUrl = (n: string) => FACES[`./art/faces/${n}.webp`];
+const FACE_OF: Record<string, string> = {
+  'Ms. Okafor': 'okafor', 'An older gentleman': 'haddad', 'A student': 'jules', 'A regular': 'petrov', 'A woman with a pram': 'lena', 'Someone in a hurry': 'commuter',
+};
+const FACE_ORDER = ['okafor', 'haddad', 'jules', 'petrov', 'lena', 'commuter'];
 const portrait = (who: string) => {
-  if (who === 'Ms. Okafor') return `<img class="portrait" alt="Ms. Okafor" src="${okaforImg}">`;
-  const url = bustFor(who);
-  return url ? `<img class="portrait" alt="${who}" src="${url}">` : SILHOUETTE;
+  let f = FACE_OF[who];
+  if (!f) { f = FACE_ORDER.find((x) => !Object.values(FACE_OF).includes(x)) ?? FACE_ORDER[Object.keys(FACE_OF).length % FACE_ORDER.length]; FACE_OF[who] = f; }
+  return `<img class="portrait" alt="${who}" src="${faceUrl(f)}">`;
 };
 const ownerPortrait = `<img class="portrait small" alt="You, the owner" src="${ownerImg}">`;
 function renderHud() {
@@ -697,6 +702,18 @@ function runClock(forceAway = false) {
 
 function clearPopsLater() {
   window.setTimeout(() => { popSlot = null; popOrder = null; }, 800);
+}
+/** A tap on a shelf spot in the picture: open its picker (or the buy step for the next free spot). */
+function spotTap(i: number) {
+  if (i < state.plan.length) {
+    tab = 'shelves'; collapsed = false; resetViews(); selSlot = i; pickedAt = Date.now(); refresh(); $('panel').scrollTop = 0;
+  } else if (i === state.plan.length) {
+    tab = 'shelves'; collapsed = false; resetViews();
+    const cost = nextSpotCost(state);
+    if (cost !== null && state.cash < cost) flash(`A new shelf spot costs ${money(cost, 0)}. You have ${money(Math.max(0, state.cash), 0)}.`);
+    else buyConfirm = cost !== null;
+    refresh(); $('panel').scrollTop = 0;
+  } else flash(`Buy shelf spot ${state.plan.length + 1} first. They open in order.`);
 }
 function resetViews() { selSlot = null; buyConfirm = false; soEdit = null; soDraft = null; }
 
