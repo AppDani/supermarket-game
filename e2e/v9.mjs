@@ -1,8 +1,8 @@
-// Design pass 6 (polish) screenshots at 390x844 (DPR 2) plus target|ours side-by-sides. OUT = playable-test-shots-v8.
+// Design pass 7 screenshots at 390x844 (DPR 2) plus target|ours side-by-sides. OUT = playable-test-shots-v9.
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 const GAME_URL = 'http://localhost:5199/supermarket-game/';
-const OUT = process.env.OUT || '/Users/danielarog/orca/workspaces/supermarket-game/playable-test-shots-v8/';
+const OUT = process.env.OUT || '/Users/danielarog/orca/workspaces/supermarket-game/playable-test-shots-v9/';
 fs.mkdirSync(OUT, { recursive: true });
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const want = (n) => !ONLY.length || ONLY.includes(n);
@@ -43,10 +43,8 @@ const b64 = (f, t) => `data:${t};base64,` + fs.readFileSync(f).toString('base64'
     await shot(page, '02-customer-question', 3000);
     await page.evaluate(() => { const h = window.__shop; h.state.questions = []; h.refresh(); });
   }
-  if (want('04-orders')) {
-    await page.evaluate(() => window.__shop.show('orders')); await page.waitForTimeout(300);
-    await page.locator('[data-act^="qty:"][data-act$=":10"]').nth(0).click(); await page.locator('[data-act^="qty:"][data-act$=":10"]').nth(2).click(); await page.waitForTimeout(300);
-    await shot(page, '04-orders'); 
+  if (want('04-orders')) { // the tab as it opens: no clicks, so the panel is not scrolled by the test
+    await page.evaluate(() => window.__shop.show('orders')); await shot(page, '04-orders');
   }
   if (want('11-panel-open-counter')) { await page.evaluate(() => window.__shop.show('orders')); await shot(page, '11-panel-open-counter'); }
   if (want('05-shelves')) { // a mix of full, half and empty spots, 12 spots bought
@@ -90,6 +88,13 @@ if (want('12-morning')) { // ---- morning, shop open
   await page.waitForTimeout(1200);
   await page.evaluate(() => { const h = window.__shop; h.state.questions = []; h.refresh(); document.querySelector('[data-act="tab:shop"]')?.click(); });
   await shot(page, '12-morning', 3500);
+  if (want('14-door-sign')) { // close-up of the door and the Open sign, with a customer arriving
+    await page.evaluate(() => { window.__shop.scene.seedCustomers?.(); });
+    await page.waitForTimeout(2500);
+    const st = await page.locator('.stage').boundingBox();
+    const k = st.width / 675;
+    await page.screenshot({ path: OUT + '14-door-sign.png', clip: { x: st.x + 120 * k, y: st.y + 480 * k, width: 300 * k, height: 220 * k } }); console.log(OUT + '14-door-sign.png');
+  }
   await ctx.close();
 }
 if (want('13-midday')) {
@@ -114,7 +119,7 @@ await browser.close();
 
 // ---- side-by-side: target | ours
 const b2 = await chromium.launch(); const pg = await b2.newPage({ viewport: { width: 1060, height: 1060 } });
-for (const n of shots) {
+for (const n of shots.filter((x) => !x.startsWith('14'))) {
   await pg.setContent(`<body style="margin:0;background:#101418;display:flex;gap:28px;padding:18px;color:#cfd6dd;font:600 18px -apple-system,sans-serif;justify-content:center">
     <div>Target<br><img style="height:980px;margin-top:8px;border-radius:14px" src="${b64(target, 'image/jpeg')}"></div>
     <div>Ours: ${n}<br><img style="height:980px;margin-top:8px;border-radius:14px" src="${b64(OUT + n + '.png', 'image/png')}"></div></body>`);

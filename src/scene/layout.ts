@@ -7,6 +7,8 @@ export type Quad = [Pt, Pt, Pt, Pt]; // top-left, top-right, bottom-right, botto
 export const ART_W = 675;
 export const ART_H = 900;
 /** The part of the picture that must stay visible above the bottom panel (the shop, its front and the planters). */
+/** Width of the picture that is always shown (the outer 5% of each side is street and may be cropped). */
+export const COVER_W = 615;
 export const SHOP_TOP = 143;
 export const SHOP_BOTTOM = 765;
 /** When the panel is tall the shop front slides under it: at least this much of the picture (down to the top of the door) stays visible. */

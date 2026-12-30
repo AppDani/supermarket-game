@@ -331,7 +331,7 @@ body { letter-spacing: .1px; }
 .hint .hico { background: var(--orange-grad); box-shadow: 0 0 14px rgba(246,169,58,.6); }
 
 /* icons in circles */
-.pic { border-radius: 50%; background: radial-gradient(circle at 35% 28%, rgba(255,255,255,.3), rgba(255,255,255,.08) 62%, rgba(46,125,105,.12)); padding: 5px; border: 1px solid rgba(255,255,255,.2); box-shadow: inset 0 0 8px rgba(255,241,214,.18), inset 0 1px 0 rgba(255,255,255,.3); box-sizing: content-box; width: 32px; height: 32px; filter: none; }
+.pic { border-radius: 50%; background: radial-gradient(circle at 35% 28%, rgba(255,241,214,.5), rgba(255,241,214,.2) 64%, rgba(46,125,105,.16)); padding: 5px; border: 1px solid rgba(255,255,255,.2); box-shadow: inset 0 0 8px rgba(255,241,214,.18), inset 0 1px 0 rgba(255,255,255,.3); box-sizing: content-box; width: 32px; height: 32px; filter: none; }
 .pic.big { width: 42px; height: 42px; } .pic.mini { width: 24px; height: 24px; padding: 4px; }
 .spot .pic { width: 28px; height: 28px; }
 .req .rico, .hico { box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); }
@@ -426,12 +426,12 @@ body { letter-spacing: .1px; }
 .stage .namesign { position: absolute; left: 130px; top: 436px; width: 250px; height: 56px; padding: 0 8px; line-height: 56px; white-space: nowrap; overflow: hidden; text-align: left; z-index: 55000;
   font-weight: 800; color: #fff; background: linear-gradient(180deg, #3b404c, #2f3440); border-radius: 6px; box-shadow: 0 0 10px rgba(255,170,60,.35); transform-origin: 0 0; transform: skewY(26deg) translateY(4px); pointer-events: none; }
 .stage .namesign em { font-style: normal; color: #ffc22e; }
-.stage .doorsign { position: absolute; left: 150px; top: 586px; z-index: 55000; padding: 3px 10px; font-size: 25px; font-weight: 800; letter-spacing: .5px; border-radius: 6px; transform: skewY(26deg); pointer-events: none; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+.stage .doorsign { position: absolute; left: 238px; top: 592px; z-index: 55000; padding: 3px 10px; font-size: 25px; font-weight: 800; letter-spacing: .5px; border-radius: 6px; transform: skewY(26deg); pointer-events: none; color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
 .stage .doorsign.open { background: #1f8f7e; } .stage .doorsign.closed { background: #b53a30; }
 .stage .chips { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 300000; pointer-events: none; }
 .stage .c3 { position: absolute; width: 0; height: 0; transition: opacity .35s; }
 .stage .c3 .in { position: absolute; left: -14px; top: -14px; width: 28px; height: 28px; transform: scale(var(--inv, 1)); display: flex; align-items: center; justify-content: center; }
-.stage .c3 .ring { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid rgba(246,196,83,.75); background: rgba(12, 18, 34, .42); box-shadow: 0 0 6px 1px rgba(246,196,83,.35); }
+.stage .c3 .ring { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid rgba(246,196,83,.9); background: rgba(255, 241, 214, .92); box-shadow: 0 0 6px 1px rgba(246,196,83,.35); }
 .stage .c3 .ic { position: relative; width: 20px; height: 20px; display: block; color: #fff; }
 .stage .c3 .ic .pic { width: 20px; height: 20px; padding: 0; border: 0; background: none; box-shadow: none; display: block; }
 .stage .c3 .ic svg { width: 100%; height: 100%; display: block; }
@@ -442,6 +442,7 @@ body { letter-spacing: .1px; }
 .stage .c3.out .ring { border-color: rgba(255,143,134,.9); box-shadow: 0 0 8px 1px rgba(255,120,110,.5); animation: ringpulse 1.6s ease-in-out infinite; }
 .stage .c3.low .ring { animation: ringpulse 2.4s ease-in-out infinite; }
 .stage .c3.empty .ring, .stage .c3.buy .ring { border-style: dashed; border-color: rgba(142,233,184,.85); box-shadow: 0 0 6px 1px rgba(142,233,184,.35); }
+.stage .c3.empty .ring, .stage .c3.buy .ring { background: rgba(12, 18, 34, .55); }
 .stage .c3.empty .ic, .stage .c3.buy .ic { color: #8ee9b8; width: 14px; height: 14px; }
 .stage .c3.empty:not(.all):not(.sel) { opacity: .75; }
 .stage .c3.soon .ring { border-style: dashed; opacity: .8; }
@@ -455,3 +456,6 @@ body { letter-spacing: .1px; }
 @media (prefers-reduced-motion: reduce) { .stage .c3 .ring { animation: none !important; } .stage.anim { transition: none; } }
 
 .artnote { margin-top: 10px; text-align: center; font-size: 13px; opacity: .8; }
+
+/* the picture's own colours, blurred, fill the free space around it */
+.stagehost .backdrop { position: absolute; inset: -30px; background-size: cover; background-position: center 40%; filter: blur(22px) brightness(.8) saturate(1); pointer-events: none; }

@@ -4,7 +4,7 @@ import emptyUrl from '../art/shop-empty.webp';
 import fullUrl from '../art/shop-full.webp';
 import { productIcon } from '../ui/icons';
 import {
-  ART_H, ART_W, CASHIER, COUNTER_Z, INTERIOR_BOTTOM, CUSTOMERS, DOOR_IN, DOOR_OUT, FACADE_Z, OCCLUDERS, PAVEMENT, PAY, PERSON_H, SHOP_BOTTOM, SHOP_TOP,
+  ART_H, ART_W, COVER_W, CASHIER, COUNTER_Z, INTERIOR_BOTTOM, CUSTOMERS, DOOR_IN, DOOR_OUT, FACADE_Z, OCCLUDERS, PAVEMENT, PAY, PERSON_H, SHOP_BOTTOM, SHOP_TOP,
   SPOTS, SPRITE, STREET_END, STREET_START, centroid, lowerHalf, type Pt, type Quad,
 } from './layout';
 
@@ -95,6 +95,7 @@ export class ShopView {
     this.host = host;
     host.innerHTML = '';
     host.classList.add('stagehost');
+    const bd = div('backdrop', host); bd.style.backgroundImage = `url(${emptyUrl})`;
     this.stage = div('stage', host);
     this.stage.style.width = ART_W + 'px'; this.stage.style.height = ART_H + 'px';
     const base = document.createElement('img');
@@ -152,10 +153,12 @@ export class ShopView {
     const availH = Math.max(160, H - this.inset - top);
     // Whole shop (front and street included) when there is room; with a tall panel the shop front slides under it.
     const whole = SHOP_BOTTOM - SHOP_TOP;
-    const s = Math.min(W / ART_W, Math.max(availH / whole, availH / (INTERIOR_BOTTOM - SHOP_TOP)));
-    const shown = Math.min(whole * s, availH);
+    // With free height the picture grows a little past the width (the outer 5% of each side is street), centred.
+    const s = Math.min(W / COVER_W, Math.max(availH / whole, availH / (INTERIOR_BOTTOM - SHOP_TOP)));
     const tx = (W - ART_W * s) / 2;
-    const ty = top + (availH - shown) / 2 - SHOP_TOP * s;
+    let ty: number;
+    if (ART_H * s <= availH) ty = top + (availH - ART_H * s) / 2; // the whole picture fits: centre it, soft edges blend into the backdrop
+    else ty = top + (availH - Math.min(whole * s, availH)) / 2 - SHOP_TOP * s;
     this.geo = { tx, ty, s };
     this.stage.style.transform = `translate(${tx}px,${ty}px) scale(${s})`;
     this.stage.style.setProperty('--inv', String((1 / s) * Math.max(0.76, Math.min(1, s / 0.578))));
