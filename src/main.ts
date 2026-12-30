@@ -15,6 +15,7 @@ import okaforImg from './assets/okafor.jpg';
 import ownerImg from './assets/owner.jpg';
 import { dayLong, dayName, hhmm, money, stamp } from './ui/format';
 import { productIcon } from './ui/icons';
+import { bustFor } from './scene/portraits';
 import { nextHint } from './sim/hints';
 import { round2 } from './sim/engine';
 import { batchesOf, expiringSoon, expiryBadge, lastsUntil, lifeLabel } from './sim/expiry';
@@ -125,7 +126,11 @@ const ANS_ICONS = [
 ];
 const CHEV = `<svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>`;
 const SILHOUETTE = `<div class="portrait sil"><svg viewBox="0 0 64 64"><circle cx="32" cy="24" r="11" fill="#7b88a8"/><path d="M10 62c0-14 10-20 22-20s22 6 22 20z" fill="#7b88a8"/></svg></div>`;
-const portrait = (who: string) => who === 'Ms. Okafor' ? `<img class="portrait" alt="Ms. Okafor" src="${okaforImg}">` : SILHOUETTE;
+const portrait = (who: string) => {
+  if (who === 'Ms. Okafor') return `<img class="portrait" alt="Ms. Okafor" src="${okaforImg}">`;
+  const url = bustFor(who);
+  return url ? `<img class="portrait" alt="${who}" src="${url}">` : SILHOUETTE;
+};
 const ownerPortrait = `<img class="portrait small" alt="You, the owner" src="${ownerImg}">`;
 function renderHud() {
   const t = now();
@@ -177,6 +182,10 @@ function renderTabs() {
 const X_ICON = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
 const BACK_ICON = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>`;
 const BULB = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>`;
+const TREND = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-9M15 6h6v6"/></svg>`;
+const BAG = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0"/></svg>`;
+const BOX = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l8-4 8 4-8 4zM4 8v8l8 4 8-4V8M12 12v8"/></svg>`;
+const STAR = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.400l6.100-.8z"/></svg>`;
 const CHECK = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>`;
 const PLUS = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`;
 const CLOCK = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
@@ -259,8 +268,8 @@ function questionCard(): string {
     const asked = (state.requests[q.item] ?? 0) - (state.reqBase?.[q.item] ?? 0);
     status = `<div class="qstat">${st.state === 'onshelf' ? CHECK : WARN} ${st.label}${asked ? ` · ${asked} asked so far` : ''}</div>`;
   }
-  return `<div class="qcard"><div class="qtop">${portrait(v.who)}<div class="qbody"><div class="qwho">${PERSON} ${v.who}${state.questions.length > 1 ? ` · ${state.questions.length - 1} more waiting` : ''}</div><div class="bubble">${v.text}</div></div></div>${status}
-    ${v.answers.map((a, i) => `<button class="ans a${i}" data-act="ans:${q.id}:${i}">${ANS_ICONS[i]}<span>${a}</span>${CHEV}</button>`).join('')}</div>`;
+  return `<div class="qcard"><div class="qtop">${portrait(v.who)}<div class="qbody"><div class="qwho"><span class="qic">${PERSON}</span> Customer<span class="qname"> · ${v.who}${state.questions.length > 1 ? ` · ${state.questions.length - 1} more waiting` : ''}</span></div><div class="bubble tail">${v.text}</div></div></div>${status}
+    ${v.answers.map((a, i) => `<button class="ans a${i}" data-act="ans:${q.id}:${i}"><i class="aico">${ANS_ICONS[i]}</i><span>${a}</span>${CHEV}</button>`).join('')}</div>`;
 }
 
 function shopPanel(): string {
@@ -496,11 +505,11 @@ function moneyPanel(): string {
   const covered = state.cash >= bills.total;
   let h = head('Money');
   h += `<div class="tiles">
-    <div class="tile big"><span>Cash</span><b class="${state.cash < 0 ? 'neg' : ''}">${money(state.cash)}</b></div>
-    <div class="tile"><span>Profit today</span><b class="${tot.profit < 0 ? 'neg' : 'pos'}">${tot.profit < 0 ? '−' : '+'}${money(Math.abs(tot.profit))}</b></div>
-    <div class="tile"><span>Sales today</span><b>${money(tot.sales)}</b></div>
-    <div class="tile"><span>Stock on hand</span><b>${money(stockValue(state))}</b></div>
-    <div class="tile"><span>Reputation</span><b>${Math.round(state.rep)} / 100</b></div></div>
+    <div class="tile big"><i class="tic gold">${COIN}</i><div><span>Cash</span><b class="${state.cash < 0 ? 'neg' : ''}">${money(state.cash)}</b></div></div>
+    <div class="tile"><i class="tic ${tot.profit < 0 ? 'red' : 'green'}">${TREND}</i><div><span>Profit today</span><b class="${tot.profit < 0 ? 'neg' : 'pos'}">${tot.profit < 0 ? '−' : '+'}${money(Math.abs(tot.profit))}</b></div></div>
+    <div class="tile"><i class="tic">${BAG}</i><div><span>Sales today</span><b>${money(tot.sales)}</b></div></div>
+    <div class="tile"><i class="tic">${BOX}</i><div><span>Stock on hand</span><b>${money(stockValue(state))}</b></div></div>
+    <div class="tile"><i class="tic">${STAR}</i><div><span>Reputation</span><b>${Math.round(state.rep)} / 100</b></div></div></div>
     <div class="card bill"><div><b>Next bills: ${money(bills.total)}</b><div class="sub">Rent and electricity, due in ${bills.inDays} day${bills.inDays === 1 ? '' : 's'}</div></div><span class="chip2 ${covered ? 'gain' : 'lossc'}">${covered ? `${CHECK} Cash covers it` : 'Not enough cash yet'}</span></div>
     ${od !== null ? `<div class="banner red inline"><b>Overdraft: ${od} day${od === 1 ? '' : 's'} left.</b> The bank charges 0.5% a day. Get above $0 or the shop goes bankrupt.</div>` : ''}
     <h2 class="sec">Sales, last days</h2>

@@ -5,6 +5,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { MAX_SLOTS, PRODUCT_BY_ID } from '../sim/data';
 
 // ---------- helpers ----------
@@ -13,16 +18,24 @@ interface MatOpts { rough?: number; metal?: number; emissive?: number; emI?: num
 /** Collects geometry by material and merges it, so a whole shop costs a handful of draw calls. */
 const AMBER_EMISSIVE: THREE.MeshStandardMaterial[] = [];
 class Static {
+  /** vc: bake each part's colour into vertex colours so everything (a whole person) merges into one draw call. */
+  constructor(private vc = false) {}
   private groups = new Map<string, { mat: THREE.MeshStandardMaterial; geos: THREE.BufferGeometry[] }>();
   add(geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, ry = 0, o: MatOpts = {}) {
     const g = geo.index ? geo : geo;
     const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(1, 1, 1));
     g.applyMatrix4(m);
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
-    const key = [color, o.rough ?? 0.7, o.metal ?? 0, o.emissive ?? -1, o.emI ?? 0, o.opacity ?? 1].join('|');
+    if (this.vc) {
+      const c = new THREE.Color(color), n = g.attributes.position.count, arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      color = 0xffffff;
+    }
+    const key = [this.vc ? 'vc' : '', color, o.rough ?? 0.7, o.metal ?? 0, o.emissive ?? -1, o.emI ?? 0, o.opacity ?? 1].join('|');
     let grp = this.groups.get(key);
     if (!grp) {
-      const mat = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.7, metalness: o.metal ?? 0 });
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.7, metalness: o.metal ?? 0, vertexColors: this.vc });
       if (o.emissive !== undefined) {
         mat.emissive = new THREE.Color(o.emissive); mat.emissiveIntensity = o.emI ?? 1;
         if (o.emissive === 0xffa040 || o.emissive === 0xffb25c || o.emissive === 0xffc27a || o.emissive === 0xffd58a) { mat.userData.base = o.emI ?? 1; AMBER_EMISSIVE.push(mat); }
@@ -84,38 +97,77 @@ const tileTex = (a: string, b: string, line: string) => {
   return t;
 };
 
+/** The Reflector's shader, but see-through: a faint mirror image laid over the tiles. */
+const GLOSS = {
+  name: 'GlossShader',
+  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } },
+  vertexShader: (Reflector as unknown as { ReflectorShader: { vertexShader: string } }).ReflectorShader.vertexShader,
+  fragmentShader: `uniform vec3 color; uniform sampler2D tDiffuse; varying vec4 vUv;
+    #include <logdepthbuf_pars_fragment>
+    void main() {
+      #include <logdepthbuf_fragment>
+      vec4 base = texture2DProj( tDiffuse, vUv );
+      float lum = dot( base.rgb, vec3( 0.3, 0.55, 0.15 ) );
+      gl_FragColor = vec4( base.rgb * color * 1.1, clamp( 0.22 + lum * 0.16, 0.0, 0.42 ) );
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
+
 const SHIRTS = [0xd1553f, 0x3f7fd1, 0x7a5fc4, 0xe0a13a, 0x3aa59a, 0xc2548a];
 const SKINS = [0xe8b894, 0xc98d63, 0x8d5a3b, 0xf2cfae];
 const HAIRS = [0x2a2018, 0x5a3a22, 0x1c1c24, 0x9a7a4a];
 
-type PersonOpts = { apron?: boolean; bun?: boolean; bag?: 'tote' | 'backpack' | 'basket'; cap?: number; ponytail?: boolean; pants?: number; jacket?: number; trim?: number };
-function makePerson(shirt: number, skin: number, hair: number, o: PersonOpts = {}): THREE.Group {
-  const s = new Static();
+export type PersonOpts = { apron?: boolean; bun?: boolean; bag?: 'tote' | 'backpack' | 'basket' | 'paper'; cap?: number; ponytail?: boolean; long?: boolean; skirt?: number; pants?: number; jacket?: number; trim?: number; glasses?: boolean };
+/** A stylised adult: seven heads tall-ish, rounded limbs, hair with volume, clothes with collars and cuffs, bags. */
+export function makePerson(shirt: number, skin: number, hair: number, o: PersonOpts = {}): THREE.Group {
+  const s = new Static(true);
   const pants = o.pants ?? 0x35405c;
-  // rounded low-poly figure: round head, tapered body, legs with shoes, arms with hands, optional bag or cap
+  const top = o.jacket ?? shirt;
   const cap = (r: number, l: number, color: number, x: number, y: number, z: number, rx = 0, rz = 0, sx = 1) => {
     const g = new THREE.CapsuleGeometry(r, l, 3, 8);
     g.scale(sx, 1, 1); g.rotateX(rx); g.rotateZ(rz);
     s.add(g, color, x, y, z, 0, { rough: 0.6 });
   };
-  cap(0.08, 0.26, pants, -0.09, 0.3, 0); cap(0.08, 0.26, pants, 0.09, 0.3, 0);
-  s.box(0.13, 0.07, 0.22, 0xf2f2f0, -0.09, 0.04, 0.04); s.box(0.13, 0.07, 0.22, 0xf2f2f0, 0.09, 0.04, 0.04); // shoes
-  s.add(new THREE.CylinderGeometry(0.17, 0.2, 0.2, 10), pants, 0, 0.58, 0, 0, { rough: 0.6 });                 // hips
-  s.add(new THREE.CylinderGeometry(0.2, 0.17, 0.42, 10), o.jacket ?? shirt, 0, 0.88, 0, 0, { rough: 0.6 });      // torso (tapered)
-  if (o.jacket !== undefined) s.box(0.1, 0.36, 0.02, shirt, 0, 0.88, 0.2);                                       // shirt showing under a jacket
-  s.add(new THREE.CylinderGeometry(0.06, 0.07, 0.08, 8), skin, 0, 1.12, 0);                                      // neck
-  cap(0.06, 0.28, o.jacket ?? shirt, -0.27, 0.85, 0.04, 0.35, 0.12); cap(0.06, 0.28, o.jacket ?? shirt, 0.27, 0.85, 0.04, 0.35, -0.12); // arms swing forward
-  s.sphere(0.055, skin, -0.3, 0.68, 0.14); s.sphere(0.055, skin, 0.3, 0.68, 0.14);                              // hands
-  s.sphere(0.19, skin, 0, 1.3, 0, 1.03);                                                                          // head
-  s.sphere(0.2, hair, 0, 1.35, -0.03, 0.88);                                                                      // hair
-  s.sphere(0.022, 0x2a2018, -0.07, 1.31, 0.17); s.sphere(0.022, 0x2a2018, 0.07, 1.31, 0.17);                    // eyes
-  if (o.bun) s.sphere(0.085, hair, 0, 1.5, -0.1);
-  if (o.ponytail) { cap(0.05, 0.2, hair, 0, 1.2, -0.2, 0.5); }
-  if (o.cap !== undefined) { s.add(new THREE.CylinderGeometry(0.2, 0.21, 0.1, 12), o.cap, 0, 1.45, -0.01, 0, { rough: 0.7 }); s.box(0.26, 0.03, 0.14, o.cap, 0, 1.42, 0.2); }
-  if (o.apron) { s.box(0.34, 0.5, 0.05, 0x2f8f5b, 0, 0.78, 0.2, 0, { rough: 0.8 }); s.box(0.4, 0.06, 0.06, 0x2f8f5b, 0, 0.62, 0.17); s.box(0.12, 0.1, 0.02, 0x266f48, 0, 0.84, 0.24); }
-  if (o.bag === 'tote') { s.box(0.22, 0.28, 0.08, o.trim ?? 0xe0b070, 0.34, 0.5, 0.1); s.box(0.03, 0.2, 0.03, o.trim ?? 0xe0b070, 0.34, 0.7, 0.1); }
-  if (o.bag === 'backpack') s.box(0.28, 0.36, 0.14, o.trim ?? 0x3b6ea8, 0, 0.9, -0.24);
-  if (o.bag === 'basket') { s.box(0.26, 0.14, 0.18, 0xd8423a, 0.34, 0.5, 0.14); s.box(0.03, 0.2, 0.03, 0xd8423a, 0.34, 0.65, 0.14); }
+  // legs (or a skirt over thinner legs), shoes
+  if (o.skirt !== undefined) {
+    cap(0.055, 0.5, skin, -0.075, 0.36, 0); cap(0.055, 0.5, skin, 0.075, 0.36, 0);
+    s.add(new THREE.CylinderGeometry(0.15, 0.27, 0.36, 12), o.skirt, 0, 0.7, 0, 0, { rough: 0.7 });
+  } else {
+    cap(0.07, 0.5, pants, -0.085, 0.38, 0); cap(0.07, 0.5, pants, 0.085, 0.38, 0);
+    s.add(new THREE.CylinderGeometry(0.15, 0.17, 0.2, 10), pants, 0, 0.78, 0, 0, { rough: 0.6 });
+  }
+  s.box(0.12, 0.06, 0.24, o.skirt !== undefined ? 0x2b2f3d : 0xf4f4f0, -0.085, 0.035, 0.04); s.box(0.12, 0.06, 0.24, o.skirt !== undefined ? 0x2b2f3d : 0xf4f4f0, 0.085, 0.035, 0.04);
+  // torso, shoulders, neck
+  s.add(new THREE.CylinderGeometry(0.19, 0.15, 0.5, 12), top, 0, 1.05, 0, 0, { rough: 0.6 });
+  s.sphere(0.075, top, -0.2, 1.27, 0, 1); s.sphere(0.075, top, 0.2, 1.27, 0, 1);
+  if (o.jacket !== undefined) s.box(0.1, 0.4, 0.02, shirt, 0, 1.05, 0.18);
+  s.add(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 8), skin, 0, 1.33, 0);
+  s.box(0.17, 0.035, 0.1, top, 0, 1.31, 0.03, 0, { rough: 0.6 });                                                  // collar
+  // arms: sleeves, forearms, hands
+  cap(0.058, 0.26, top, -0.255, 1.08, 0.05, 0.3, 0.1); cap(0.058, 0.26, top, 0.255, 1.08, 0.05, 0.3, -0.1);
+  cap(0.045, 0.2, skin, -0.29, 0.83, 0.14, 0.5); cap(0.045, 0.2, skin, 0.29, 0.83, 0.14, 0.5);
+  s.sphere(0.05, skin, -0.3, 0.72, 0.2); s.sphere(0.05, skin, 0.3, 0.72, 0.2);
+  // head: round skull, ears, brows, eyes, nose, hair shell
+  s.sphere(0.16, skin, 0, 1.5, 0, 1.08);
+  s.sphere(0.03, skin, -0.16, 1.5, 0, 1); s.sphere(0.03, skin, 0.16, 1.5, 0, 1);
+  s.sphere(0.022, 0xffffff, -0.06, 1.52, 0.145, 0.9); s.sphere(0.022, 0xffffff, 0.06, 1.52, 0.145, 0.9);
+  s.sphere(0.013, 0x2a2018, -0.06, 1.52, 0.162); s.sphere(0.013, 0x2a2018, 0.06, 1.52, 0.162);
+  s.box(0.07, 0.012, 0.015, hair, -0.06, 1.56, 0.15); s.box(0.07, 0.012, 0.015, hair, 0.06, 1.56, 0.15);
+  s.sphere(0.02, skin, 0, 1.47, 0.16);
+  s.box(0.06, 0.012, 0.01, 0xb2544a, 0, 1.42, 0.15);                                                                // mouth
+  s.sphere(0.175, hair, 0, 1.56, -0.03, 0.9);                                                                      // hair cap
+  s.sphere(0.16, hair, 0, 1.52, -0.08, 1.0);                                                                       // hair volume at the back
+  if (o.long) { cap(0.12, 0.36, hair, 0, 1.3, -0.1); }
+  if (o.bun) s.sphere(0.075, hair, 0, 1.7, -0.07);
+  if (o.ponytail) cap(0.04, 0.3, hair, 0, 1.4, -0.2, 0.4);
+  if (o.glasses) { s.box(0.09, 0.012, 0.01, 0x222222, -0.06, 1.52, 0.17); s.box(0.09, 0.012, 0.01, 0x222222, 0.06, 1.52, 0.17); }
+  if (o.cap !== undefined) { s.add(new THREE.CylinderGeometry(0.165, 0.17, 0.09, 12), o.cap, 0, 1.64, -0.01, 0, { rough: 0.7 }); s.box(0.22, 0.025, 0.12, o.cap, 0, 1.6, 0.17); }
+  if (o.apron) { s.box(0.3, 0.55, 0.04, 0x2f9d62, 0, 0.98, 0.17, 0, { rough: 0.8 }); s.box(0.2, 0.2, 0.04, 0x2f9d62, 0, 1.28, 0.16); s.box(0.36, 0.045, 0.05, 0x1f7a49, 0, 0.8, 0.15); s.box(0.12, 0.09, 0.02, 0x1f7a49, 0, 0.95, 0.2); s.box(0.03, 0.14, 0.02, 0x1f7a49, -0.13, 1.3, 0.1); s.box(0.03, 0.14, 0.02, 0x1f7a49, 0.13, 1.3, 0.1); }
+  if (o.bag === 'tote') { s.box(0.2, 0.26, 0.08, o.trim ?? 0xe0b070, 0.33, 0.55, 0.12); s.box(0.025, 0.2, 0.025, o.trim ?? 0xe0b070, 0.33, 0.72, 0.12); }
+  if (o.bag === 'backpack') s.box(0.26, 0.38, 0.13, o.trim ?? 0x3b6ea8, 0, 1.08, -0.2);
+  if (o.bag === 'basket') { s.box(0.26, 0.14, 0.18, 0xd8423a, 0.33, 0.55, 0.16); s.box(0.025, 0.2, 0.025, 0xd8423a, 0.33, 0.7, 0.16); }
+  if (o.bag === 'paper') { s.box(0.2, 0.26, 0.14, 0xc59a63, 0.12, 0.86, 0.36); s.box(0.12, 0.05, 0.02, 0xa87c46, 0.12, 1.0, 0.43); }
   const g = new THREE.Group();
   s.build(g);
   return g;
@@ -133,8 +185,8 @@ const LOOKS: { h: number; bg: number; sky: number; gnd: number; hemi: number; su
   { h: 5.5, bg: 0x0e1630, sky: 0x5f78b8, gnd: 0x3a3340, hemi: 0.6, sun: 0x9db4ff, sunI: 0.4, exp: 1.0, led: 1.3, halo: 0.9, env: 0.3, fog: 0x0e1630 },
   { h: 8, bg: 0x6f9fd0, sky: 0xdbeaff, gnd: 0xe8dccb, hemi: 1.0, sun: 0xfff1d8, sunI: 1.9, exp: 1.0, led: 0.35, halo: 0.2, env: 0.7, fog: 0x8fb4da },
   { h: 15.5, bg: 0x6f9fd0, sky: 0xdbeaff, gnd: 0xe8dccb, hemi: 1.0, sun: 0xfff1d8, sunI: 1.9, exp: 1.0, led: 0.35, halo: 0.2, env: 0.7, fog: 0x8fb4da },
-  { h: 17.7, bg: 0x1d2a4d, sky: 0x9a86b0, gnd: 0xe0a870, hemi: 0.5, sun: 0xffb070, sunI: 0.85, exp: 1.2, led: 1.5, halo: 1.0, env: 0.3, fog: 0x1d2a4d },
-  { h: 19.5, bg: 0x111a36, sky: 0x8878a8, gnd: 0xc08a58, hemi: 0.45, sun: 0xffa868, sunI: 0.7, exp: 1.2, led: 1.6, halo: 1.0, env: 0.28, fog: 0x111a36 },
+  { h: 17.7, bg: 0x10232f, sky: 0x8a86b8, gnd: 0xb88a60, hemi: 0.42, sun: 0xffb070, sunI: 0.7, exp: 1.0, led: 1.5, halo: 1.0, env: 0.3, fog: 0x10232f },
+  { h: 19.5, bg: 0x0f1830, sky: 0x7a78aa, gnd: 0xa87a50, hemi: 0.4, sun: 0xffa868, sunI: 0.6, exp: 1.0, led: 1.6, halo: 1.0, env: 0.28, fog: 0x111a36 },
   { h: 21.5, bg: 0x0a1020, sky: 0x5a6fb0, gnd: 0x3a3340, hemi: 0.55, sun: 0x8fa8ff, sunI: 0.35, exp: 1.0, led: 1.4, halo: 1.0, env: 0.25, fog: 0x0a1020 },
   { h: 24, bg: 0x0a1020, sky: 0x5a6fb0, gnd: 0x3a3340, hemi: 0.55, sun: 0x8fa8ff, sunI: 0.35, exp: 1.0, led: 1.4, halo: 1.0, env: 0.25, fog: 0x0a1020 },
 ];
@@ -180,10 +232,16 @@ export class ShopScene {
   private live = { open: false, perHour: 0 };
   private inset = 0;
   private raf = 0;
+  private rngFx = (() => { let a = 4242; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; })();
   frames = 0;
   maxFrameMs = 0;
   fps = 0;
-  quality = 0; // 0 = full effects, 1 = lighter, 2 = lightest
+  quality = 0; // 0 = bloom + floor reflections, 1 = no bloom or reflections (glow sprites instead), 2 = lightest
+  private composer?: EffectComposer;
+  private bloom?: UnrealBloomPass;
+  private reflector?: Reflector;
+  /** Frames per second measured with the nice effects on and with them off (for the report). */
+  fpsByQuality: Record<number, number> = {};
   adaptive = true;
   private fpsAcc = { t: 0, n: 0 };
   private last = performance.now();
@@ -202,6 +260,8 @@ export class ShopScene {
     this.renderer.domElement.style.touchAction = 'none';
     const q = new URLSearchParams(location.search).get('q');
     if (q === 'high') this.adaptive = false;
+    if (q === 'low') { this.adaptive = false; this.quality = 1; }
+    if (q === 'lowest') { this.adaptive = false; this.quality = 2; }
 
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -209,9 +269,9 @@ export class ShopScene {
     this.scene.fog = new THREE.Fog(0x111a36, 40, 90);
 
     this.camera = new THREE.PerspectiveCamera(46, 1, 0.5, 160);
-    this.camera.position.set(10.4, 16.2, 21.4);
+    this.camera.position.set(13.8, 18.1, 21.9);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(-1.3, 0.5, 1.4);
+    this.controls.target.set(-0.2, 0.5, 0.8);
     this.controls.enablePan = false;
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
@@ -225,6 +285,7 @@ export class ShopScene {
 
     this.build();
     this.setShopName('Corner Shop');
+    const q0 = this.quality; this.quality = -1; this.setQuality(q0); // applies renderer settings for the starting level
     this.applyLook(18);
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -240,8 +301,27 @@ export class ShopScene {
     this.renderer.domElement.style.width = w + 'px';
     this.renderer.domElement.style.height = h + 'px';
     this.camera.aspect = w / h;
-    this.camera.setViewOffset(w, h, 0, (this.inset - 230) * 0.5, w, h);
+    // The shop sits in the window between the HUD and the panel: zoom out when the panel is tall, and centre it in that window.
+    const topH = Math.min(120, h * 0.14), vis = Math.max(120, h - this.inset - topH);
+    this.camera.zoom = Math.max(0.58, Math.min(0.95, vis / 300));
+    this.camera.setViewOffset(w, h, 0, this.inset / 2 - topH / 2 + 8, w, h);
     this.camera.updateProjectionMatrix();
+    this.composer?.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer?.setSize(w, h);
+    this.bloom?.resolution.set(w / 2, h / 2);
+  }
+
+  /** Bloom + output pass. Made on first use so the lighter levels never pay for it. */
+  private ensureComposer() {
+    if (this.composer) return;
+    const w = this.host.clientWidth || 390, h = this.host.clientHeight || 844;
+    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(this.renderer, rt);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.34, 0.55, 1.4);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.resize();
   }
 
   // ---------- building the shop ----------
@@ -260,8 +340,8 @@ export class ShopScene {
     for (const [x, z, c] of [[-2.8, -1.5, 0xffd7a0], [2.8, -1.2, 0xffd7a0], [-2.5, 2.2, 0xffd7a0], [1.2, 2.5, 0xffd7a0]] as const) {
       const l = new THREE.PointLight(0xffc98a, 11, 8.5, 1.7); l.position.set(x, 2.7, z); sc.add(l); this.lights.push(l);
     }
-    this.amberOutside = new THREE.PointLight(0xffa040, 12, 10, 1.6);
-    this.amberOutside.position.set(-1, 1.2, 5.6); sc.add(this.amberOutside);
+    this.amberOutside = new THREE.PointLight(0xffa040, 6, 9, 1.8);
+    this.amberOutside.position.set(-1, 1.2, 6.4); sc.add(this.amberOutside);
     const fridgeLight = new THREE.PointLight(0x8fe8ff, 5, 4.5, 1.8); fridgeLight.position.set(-3.6, 1.4, 2.0); sc.add(fridgeLight);
 
     const halo = glowTex();
@@ -275,18 +355,24 @@ export class ShopScene {
     S.box(120, 0.1, 120, 0x1a2342, 0, -0.45, 0, 0, { rough: 0.95 });
     const road = new THREE.Mesh(new THREE.PlaneGeometry(120, 6), new THREE.MeshStandardMaterial({ color: 0x20294a, roughness: 0.8 }));
     road.rotation.x = -Math.PI / 2; road.position.set(0, -0.38, 13.5); road.receiveShadow = true; sc.add(road);
-    const pavTex = tileTex('#7a7488', '#847d92', '#5f5a70'); pavTex.repeat.set(7, 2.5);
+    const pavTex = tileTex('#34475a', '#3b4e62', '#26364a'); pavTex.repeat.set(7, 2.5);
     const pav = new THREE.Mesh(new THREE.BoxGeometry(18, 0.3, 5), new THREE.MeshStandardMaterial({ map: pavTex, roughness: 0.55, metalness: 0.05 }));
     pav.position.set(0, -0.2, 6.8); pav.receiveShadow = true; sc.add(pav);
-    const floorTex = tileTex('#dcc29a', '#d3b78c', '#b8996c'); floorTex.repeat.set(10, 8);
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.3, 8.4), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.28, metalness: 0.04 }));
+    const floorTex = tileTex('#f2dcb4', '#ead0a2', '#c9aa78'); floorTex.repeat.set(10, 8);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.3, 8.4), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.2, metalness: 0.06 }));
     floor.position.set(0, -0.15, 0); floor.receiveShadow = true; sc.add(floor);
+    // glossy floor: the shop mirrored faintly in the tiles (only at the best quality level)
+    const rw = Math.round((this.host.clientWidth || 390) * 0.7), rh = Math.round((this.host.clientHeight || 844) * 0.7);
+    const refl = new Reflector(new THREE.PlaneGeometry(10.4, 8.4), { textureWidth: rw, textureHeight: rh, clipBias: 0.003, multisample: 0, color: 0xffffff, shader: GLOSS });
+    refl.rotation.x = -Math.PI / 2; refl.position.set(0, 0.006, 0);
+    (refl.material as THREE.ShaderMaterial).transparent = true; (refl.material as THREE.ShaderMaterial).depthWrite = false;
+    refl.visible = this.quality <= 0; sc.add(refl); this.reflector = refl;
     // amber glow spilling on the pavement
-    const spill = new THREE.Mesh(new THREE.PlaneGeometry(14, 5), new THREE.MeshBasicMaterial({ map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.6, toneMapped: false }));
+    const spill = new THREE.Mesh(new THREE.PlaneGeometry(14, 5), new THREE.MeshBasicMaterial({ map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.4, toneMapped: false }));
     spill.rotation.x = -Math.PI / 2; spill.position.set(0, 0.02, 6.6); sc.add(spill); this.halos.push(spill as unknown as THREE.Sprite);
-    spill.userData.base = 0.6;
-    const spill2 = new THREE.Mesh(new THREE.PlaneGeometry(11, 2.2), new THREE.MeshBasicMaterial({ map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.9, toneMapped: false }));
-    spill2.rotation.x = -Math.PI / 2; spill2.position.set(0, 0.03, 5.3); sc.add(spill2); spill2.userData.base = 0.9; this.halos.push(spill2 as unknown as THREE.Sprite);
+    spill.userData.base = 0.4;
+    const spill2 = new THREE.Mesh(new THREE.PlaneGeometry(11, 2.2), new THREE.MeshBasicMaterial({ map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.55, toneMapped: false }));
+    spill2.rotation.x = -Math.PI / 2; spill2.position.set(0, 0.03, 5.3); sc.add(spill2); spill2.userData.base = 0.55; this.halos.push(spill2 as unknown as THREE.Sprite);
 
     // ---- shelves (static frames) + contact shadows
     const blobs: { w: number; d: number; x: number; z: number; ry: number }[] = [];
@@ -316,7 +402,7 @@ export class ShopScene {
     FS.box(2.9, 0.3, 0.9, 0x1f7a78, 0, 2.32, 0.02, 0, { rough: 0.4 });
     FS.box(2.9, 0.05, 0.05, 0xffd9a0, 0, 2.18, 0.46, 0, { emissive: 0xffc27a, emI: 1.4 });
     for (let c = 0; c < 3; c++) FS.box(0.04, 1.9, 0.06, 0xaab4c0, -0.93 + c * 0.93, 1.1, 0.43, 0, { metal: 0.6, rough: 0.3 });
-    FS.box(2.7, 1.9, 0.04, 0xcff4ff, 0, 1.1, 0.4, 0, { emissive: 0x9fe7ff, emI: 0.85, rough: 0.15, opacity: 0.9 });
+    FS.box(2.7, 1.9, 0.04, 0x8fdcff, 0, 1.1, 0.4, 0, { emissive: 0x5fc8ff, emI: 0.7, rough: 0.15, opacity: 0.32 });
     const pcols = [0xe94f37, 0x3fb06a, 0xf2d13c, 0x4aa8e0, 0xf0f0f0, 0xe8863a];
     for (let r = 0; r < 4; r++) for (let c = 0; c < 11; c++) FS.box(0.15, 0.3, 0.14, pcols[(r * 3 + c) % pcols.length], -1.2 + c * 0.24, 0.45 + r * 0.45, 0.3);
     FS.build(fr);
@@ -339,7 +425,7 @@ export class ShopScene {
     CS.sphere(0.16, 0x4aa56a, 1.3, 1.35, -0.1, 0.9);
     CS.build(ct);
     blobs.push({ w: 3.8, d: 1.6, x: 3.2, z: -1.8, ry: 0 });
-    this.owner = makePerson(0xcdb59a, 0xd9a07a, 0x2a2018, { apron: true, bun: true });
+    this.owner = makePerson(0xf2efe6, 0xd9a07a, 0x2a1c14, { apron: true, bun: true, bag: 'paper' });
     this.owner.position.set(3.0, 0, -2.75);
     sc.add(this.owner);
     addHalo(3.2, 1.4, -1.9, 2.6, 0.3);
@@ -356,7 +442,7 @@ export class ShopScene {
       P.build(sc);
       blobs.push({ w: 0.9 * s, d: 0.9 * s, x, z, ry: 0 });
     };
-    plant(-4.5, 3.85); plant(-4.5, -2.2, 1.1); plant(0, -2.1, 0.9); plant(4.5, 3.7);
+    plant(-4.5, 4.4, 0.8); plant(0, -2.1, 0.9); plant(4.5, 3.7);
     plant(-4.1, 5.2, 1.5); plant(4.3, 5.3, 1.5);
     const T = new Static();
     // planters with hedges along the pavement + street lamps
@@ -365,9 +451,14 @@ export class ShopScene {
       T.cyl(0.05, 0.07, 3.4, 0x252d44, x, 1.7, z); T.sphere(0.2, 0xfff1cf, x, 3.5, z, 1, { emissive: 0xffd58a, emI: 2.2 });
       addHalo(x, 3.5, z, 2.8, 0.9);
     }
-    for (const [x, z, r] of [[-9.5, 3, 1.5], [-10.5, -3, 1.9], [9.8, -4, 1.8], [-8, -8, 2.2], [8.5, 10, 1.3]] as const) {
-      T.cyl(0.18, 0.25, 1.8, 0x3a2e26, x, 0.9, z);
-      T.sphere(r, 0x1f4a37, x, 2.6, z, 0.9); T.sphere(r * 0.7, 0x2a6347, x + 0.5, 3.3, z - 0.2, 0.9);
+    const rr = this.rngFx;
+    for (const [x, z, r] of [[-8.2, 5.2, 1.5], [-10.5, -1, 1.9], [9.8, -4, 1.8], [-8, -8, 2.2], [8.6, 9, 1.4], [9.2, 4.5, 1.6]] as const) {
+      T.cyl(0.16, 0.24, 2.2, 0x3a2e26, x, 1.1, z);
+      T.sphere(r, 0x1f4a37, x, 3.0, z, 0.9); T.sphere(r * 0.75, 0x2a6347, x + 0.5, 3.8, z - 0.2, 0.9); T.sphere(r * 0.6, 0x2f6e4c, x - 0.6, 3.5, z + 0.4, 0.9);
+      for (let i = 0; i < 16; i++) {   // fairy lights in the branches
+        const a2 = rr() * 6.28, h2 = 2.2 + rr() * 2.1, rad = r * (0.7 + rr() * 0.45) * (1.2 - (h2 - 2.2) * 0.12);
+        T.sphere(0.055, 0xffe2a0, x + Math.cos(a2) * rad, h2 + 0.3, z + Math.sin(a2) * rad, 1, { emissive: 0xffd58a, emI: 2.6 });
+      }
     }
     T.build(sc);
 
@@ -376,14 +467,18 @@ export class ShopScene {
 
     // ---- door: dark frame, amber LED arch, glass leaves
     const D = new Static();
-    D.box(0.1, 2.5, 0.34, 0x20283e, -1.05, 1.25, 4.15); D.box(0.1, 2.5, 0.34, 0x20283e, 1.05, 1.25, 4.15); D.box(2.2, 0.12, 0.34, 0x20283e, 0, 2.5, 4.15);
-    D.box(0.05, 2.5, 0.05, 0xffb25c, -1.1, 1.25, 4.34, 0, { emissive: 0xffa040, emI: 1.8 });
-    D.box(0.05, 2.5, 0.05, 0xffb25c, 1.1, 1.25, 4.34, 0, { emissive: 0xffa040, emI: 1.8 });
-    D.box(2.25, 0.05, 0.05, 0xffb25c, 0, 2.58, 4.34, 0, { emissive: 0xffa040, emI: 1.8 });
-    D.box(0.95, 2.35, 0.04, 0xbfe3ff, -0.5, 1.2, 4.15, 0, { opacity: 0.22, rough: 0.1 });
-    D.box(0.95, 2.35, 0.04, 0xbfe3ff, 0.5, 1.2, 4.15, 0, { opacity: 0.22, rough: 0.1 });
+    D.box(0.1, 2.12, 0.34, 0x20283e, -1.05, 1.06, 4.15); D.box(0.1, 2.12, 0.34, 0x20283e, 1.05, 1.06, 4.15); D.box(2.2, 0.1, 0.34, 0x20283e, 0, 2.1, 4.15);
+    D.box(0.05, 2.12, 0.05, 0xffb25c, -1.1, 1.06, 4.34, 0, { emissive: 0xffa040, emI: 2.4 });
+    D.box(0.05, 2.12, 0.05, 0xffb25c, 1.1, 1.06, 4.34, 0, { emissive: 0xffa040, emI: 2.4 });
+    D.box(2.25, 0.05, 0.05, 0xffb25c, 0, 2.16, 4.34, 0, { emissive: 0xffa040, emI: 2.4 });
+    D.box(0.95, 2.0, 0.04, 0xbfe3ff, -0.5, 1.05, 4.15, 0, { opacity: 0.2, rough: 0.1 });
+    D.box(0.95, 2.0, 0.04, 0xbfe3ff, 0.5, 1.05, 4.15, 0, { opacity: 0.2, rough: 0.1 });
+    D.box(0.95, 2.0, 0.03, 0xffd9a0, 0, 1.05, 4.1, 0, { opacity: 0.18, emissive: 0xffc27a, emI: 0.8 });
+    for (const x of [-0.5, 0.5]) D.box(0.04, 0.5, 0.04, 0xc8ccd4, x + (x < 0 ? 0.4 : -0.4), 1.0, 4.2, 0, { metal: 0.7, rough: 0.3 });
     D.build(sc);
-    addHalo(0, 1.3, 4.5, 3.2, 0.5);
+    addHalo(0, 1.3, 4.5, 2.4, 0.3);
+
+    this.decorate(addHalo, blobs);
 
     // ---- contact shadows (cheap ambient occlusion feel)
     const bt = blobTex();
@@ -406,6 +501,84 @@ export class ShopScene {
     sc.add(this.dirtGroup, this.garbageGroup, this.boxGroup);
   }
 
+  /** Coffee corner, hanging plants, signs, light pools, neighbouring buildings. */
+  private decorate(addHalo: (x: number, y: number, z: number, s: number, op?: number) => void, blobs: { w: number; d: number; x: number; z: number; ry: number }[]) {
+    const sc = this.scene;
+    const pool = (x: number, z: number, sx: number, sz: number, op: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), new THREE.MeshBasicMaterial({ map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: op, toneMapped: false }));
+      m.rotation.x = -Math.PI / 2; m.position.set(x, 0.03, z); m.renderOrder = 2; sc.add(m); m.userData.base = op; this.halos.push(m as unknown as THREE.Sprite);
+    };
+    for (const [x, z] of [[-2.6, -1.4], [2.4, -1.1], [-2.4, 2.4], [1.4, 2.6]] as const) pool(x, z, 4.6, 3.8, 0.2);
+    pool(3.2, -0.8, 3.8, 2.2, 0.2);
+
+    // ---- coffee corner on the left wall, back end: counter, two machines, grinder, cups, lit cup sign
+    const C = new Static();
+    const cx = -4.73, cz = -3.42;
+    C.box(0.5, 0.95, 1.15, 0xf2eee6, cx, 0.475, cz, 0, { rough: 0.4 });
+    C.box(0.56, 0.06, 1.2, 0x9a6a40, cx, 0.98, cz, 0, { rough: 0.4 });
+    C.box(0.5, 0.03, 1.15, 0xffb25c, cx, 0.1, cz + 0.02, 0, { emissive: 0xffa040, emI: 1.6 });
+    for (const dz of [-0.3, 0.12]) {
+      C.box(0.36, 0.46, 0.34, 0x2b2f3a, cx - 0.04, 1.24, cz + dz, 0, { metal: 0.5, rough: 0.35 });
+      C.box(0.38, 0.06, 0.36, 0xcfd3da, cx - 0.04, 1.5, cz + dz, 0, { metal: 0.8, rough: 0.25 });
+      C.box(0.04, 0.06, 0.2, 0x6fe0c8, cx + 0.16, 1.28, cz + dz, 0, { emissive: 0x4fe0c0, emI: 1.6 });
+      C.box(0.08, 0.12, 0.08, 0xcfd3da, cx + 0.14, 1.08, cz + dz, 0, { metal: 0.8, rough: 0.3 });
+    }
+    C.cyl(0.06, 0.05, 0.1, 0xffffff, cx + 0.1, 1.06, cz + 0.42); C.cyl(0.06, 0.05, 0.1, 0xffffff, cx + 0.1, 1.06, cz + 0.52);
+    C.box(0.2, 0.32, 0.2, 0x3a2e26, cx - 0.04, 1.14, cz + 0.42);
+    C.build(sc);
+    blobs.push({ w: 1.0, d: 1.6, x: cx + 0.1, z: cz, ry: 0 });
+    const cupTex = canvasTex(128, 128, (c) => {
+      c.fillStyle = '#2a2f3d'; c.beginPath(); c.roundRect(2, 2, 124, 124, 22); c.fill();
+      c.strokeStyle = '#ffd9a0'; c.lineWidth = 7; c.lineCap = 'round'; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(34, 62); c.lineTo(34, 84); c.quadraticCurveTo(34, 98, 52, 98); c.lineTo(70, 98); c.quadraticCurveTo(88, 98, 88, 84); c.lineTo(88, 62); c.closePath(); c.stroke();
+      c.beginPath(); c.moveTo(88, 68); c.quadraticCurveTo(106, 68, 104, 82); c.quadraticCurveTo(102, 92, 86, 90); c.stroke();
+      c.lineWidth = 5; for (const x of [46, 62, 78]) { c.beginPath(); c.moveTo(x, 50); c.quadraticCurveTo(x - 8, 40, x, 32); c.quadraticCurveTo(x + 8, 24, x, 16); c.stroke(); }
+    });
+    const cup = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), new THREE.MeshBasicMaterial({ map: cupTex, toneMapped: false }));
+    cup.position.set(-4.96, 2.05, cz); cup.rotation.y = Math.PI / 2; sc.add(cup);
+    addHalo(-4.8, 2.05, cz, 1.8, 0.45);
+    const coffeeLight = new THREE.PointLight(0xffb870, 4, 4, 1.8); coffeeLight.position.set(-4.3, 1.9, cz); sc.add(coffeeLight);
+
+    // ---- hanging plants on the back and left walls
+    const H = new Static();
+    for (const [x, z, rot] of [[-2.7, -3.78, 0], [0.9, -3.78, 0], [3.0, -3.78, 0], [-4.78, -0.6, 1], [-4.78, 1.1, 1]] as const) {
+      const hx = x, hz = z;
+      if (rot) H.box(0.3, 0.04, 0.04, 0x252d44, hx - 0.1, 2.88, hz); else H.box(0.04, 0.04, 0.3, 0x252d44, hx, 2.88, hz - 0.1);
+      H.cyl(0.012, 0.012, 0.3, 0x252d44, hx, 2.74, hz);
+      H.cyl(0.2, 0.13, 0.2, 0xf1efe9, hx, 2.56, hz, { rough: 0.5 });
+      for (let i = 0; i < 9; i++) {
+        const a2 = i * 0.7, len = 0.35 + (i % 4) * 0.18;
+        H.sphere(0.1, i % 2 ? 0x3f9a5e : 0x57b36e, hx + Math.cos(a2) * 0.2, 2.5 - len / 2, hz + Math.sin(a2) * 0.2, 1 + len * 2.2);
+      }
+      H.sphere(0.17, 0x57b36e, hx, 2.66, hz, 0.45);
+    }
+    H.build(sc);
+
+    // ---- "Checkout" sign over the till, on the back wall
+    const coTex = canvasTex(256, 64, (c) => {
+      c.fillStyle = '#2a2f3d'; c.beginPath(); c.roundRect(0, 0, 256, 64, 14); c.fill();
+      c.strokeStyle = '#ffd9a0'; c.lineWidth = 4; c.lineCap = 'round'; c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(16, 20); c.lineTo(26, 20); c.lineTo(34, 42); c.lineTo(58, 42); c.lineTo(63, 26); c.lineTo(30, 26); c.stroke();
+      c.fillStyle = '#ffd9a0'; c.beginPath(); c.arc(40, 52, 3.5, 0, 7); c.arc(54, 52, 3.5, 0, 7); c.fill();
+      c.fillStyle = '#fff'; c.font = '800 34px -apple-system, Helvetica, Arial, sans-serif'; c.textBaseline = 'middle'; c.fillText('Checkout', 80, 34);
+    });
+    const co = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.42), new THREE.MeshBasicMaterial({ map: coTex, toneMapped: false }));
+    co.position.set(3.1, 2.62, -3.97); sc.add(co);
+    addHalo(3.1, 2.62, -3.8, 2.2, 0.3);
+
+    // ---- neighbouring buildings with lit windows (the street at dusk)
+    const winTex = canvasTex(128, 256, (c) => {
+      c.fillStyle = '#000'; c.fillRect(0, 0, 128, 256);
+      for (let y = 0; y < 12; y++) for (let x = 0; x < 6; x++) if (this.rngFx() < 0.55) { c.fillStyle = this.rngFx() < 0.7 ? '#ffd08a' : '#bfe0ff'; c.fillRect(8 + x * 20, 8 + y * 20, 11, 13); }
+    });
+    winTex.wrapS = winTex.wrapT = THREE.RepeatWrapping;
+    const bmat = new THREE.MeshStandardMaterial({ color: 0x1b2340, roughness: 0.9, emissive: 0xffc27a, emissiveMap: winTex, emissiveIntensity: 0.7 });
+    bmat.userData.base = 0.9; AMBER_EMISSIVE.push(bmat);
+    for (const [x, z, w, h, d] of [[-16, -20, 8, 9, 6], [-6, -26, 9, 12, 6], [6, -24, 9, 8, 6], [17, -19, 8, 10, 6], [-27, -2, 6, 8, 9], [28, 0, 6, 10, 9], [-26, 14, 8, 8, 6], [26, 16, 8, 9, 6]] as const) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bmat); m.position.set(x, h / 2 - 0.4, z); sc.add(m);
+    }
+  }
+
   private buildWalls(addHalo: (x: number, y: number, z: number, s: number, op?: number) => void) {
     const defs = [
       { kind: 'back', len: 10.4, x: 0, z: -4.15, n: [0, -1] },
@@ -413,7 +586,7 @@ export class ShopScene {
       { kind: 'right', len: 8.4, x: 5.15, z: 0, n: [1, 0] },
       { kind: 'front', len: 10.4, x: 0, z: 4.15, n: [0, 1] },
     ];
-    const WALL = 0xdcc4a2;
+    const WALL = 0xc9ad88;
     for (const d of defs) {
       const mk = () => { const g = new THREE.Group(); g.position.set(d.x, 0, d.z); g.rotation.y = Math.atan2(d.n[0], d.n[1]); this.scene.add(g); return g; };
       const up = mk(), low = mk();
@@ -429,15 +602,24 @@ export class ShopScene {
       // ---- cut-away version
       const Lo = new Static();
       if (front) {
+        // facade: stone plinth, shop windows with mullions and a warm interior veil, a dark sign band, neon trim top and bottom
         for (const sx of [-1, 1]) {
-          Lo.box(4.2, 1.35, 0.3, 0x434a62, sx * 3.1, 0.675, 0, 0, { rough: 0.45 });
-          Lo.box(4.2, 0.07, 0.36, 0xffc27a, sx * 3.1, 1.38, 0.02, 0, { emissive: 0xffa040, emI: 2.0 });
+          const cx = sx * 3.1;
+          Lo.box(4.2, 0.32, 0.3, 0x3d4358, cx, 0.16, 0, 0, { rough: 0.5 });
+          Lo.box(4.2, 0.92, 0.04, 0xcfe9ff, cx, 0.78, 0.02, 0, { opacity: 0.16, rough: 0.05 });
+          Lo.box(4.1, 0.9, 0.03, 0xffd9a0, cx, 0.78, -0.02, 0, { opacity: 0.3, emissive: 0xffc27a, emI: 0.9, rough: 0.2 });
+          for (let i = 0; i <= 4; i++) Lo.box(0.07, 0.95, 0.1, 0x1d2236, cx - 2.1 + i * 1.05, 0.78, 0.02, 0, { metal: 0.4, rough: 0.4 });
+          Lo.box(4.2, 0.07, 0.12, 0x1d2236, cx, 0.3, 0.02); Lo.box(4.2, 0.07, 0.12, 0x1d2236, cx, 1.25, 0.02);
+          Lo.box(4.2, 0.88, 0.3, 0x464c60, cx, 1.68, 0, 0, { rough: 0.45 });                                     // sign band
+          Lo.box(4.2, 0.06, 0.36, 0xffa040, cx, 1.24, 0.04, 0, { emissive: 0xffa040, emI: 1.9 });                // neon under the band
+          Lo.box(4.2, 0.06, 0.36, 0xffa040, cx, 2.12, 0.04, 0, { emissive: 0xffa040, emI: 1.9 });                // neon on top
+          Lo.box(0.06, 0.88, 0.36, 0xffa040, sx * 1.0, 1.68, 0.04, 0, { emissive: 0xffa040, emI: 2.2 });
         }
-        
       } else if (d.kind === 'right') {
         Lo.box(L, 0.45, 0.3, 0xe4e2dc, 0, 0.225, 0);
         Lo.box(L, 0.07, 0.36, 0xffc27a, 0, 1.52, 0.02, 0, { emissive: 0xffa040, emI: 2.0 });
-        Lo.box(L, 1.0, 0.05, 0xcfe9ff, 0, 1.0, 0, 0, { opacity: 0.2, rough: 0.1 });
+        Lo.box(L, 1.0, 0.05, 0xcfe9ff, 0, 1.0, 0, 0, { opacity: 0.16, rough: 0.1 });
+        Lo.box(L - 0.1, 0.95, 0.03, 0xffd9a0, 0, 1.0, -0.04, 0, { opacity: 0.28, emissive: 0xffc27a, emI: 0.9, rough: 0.2 });
         for (let i = 0; i <= 4; i++) Lo.box(0.07, 1.1, 0.1, 0x2a3350, -L / 2 + i * (L / 4), 1.0, 0);
         Lo.box(L, 0.06, 0.12, 0x2a3350, 0, 1.5, 0);
       } else {
@@ -447,20 +629,20 @@ export class ShopScene {
       Lo.build(low);
       this.walls.push({ up, low, normal: new THREE.Vector3(d.n[0], 0, d.n[1]), pos: new THREE.Vector3(d.x, 0, d.z) });
       // halos along the lit strips
-      if (front) for (let i = -4; i <= 4; i += 2) { if (Math.abs(i) > 0.5) addHalo(i * 1.05, 1.45, 4.35, 1.6, 0.5); }
-      if (d.kind === 'right') for (let i = -3; i <= 3; i += 2) addHalo(5.2, 1.55, i * 1.2, 1.5, 0.4);
+      if (front) for (let i = -4; i <= 4; i += 2) { if (Math.abs(i) > 0.5) addHalo(i * 1.05, 1.3, 4.35, 1.3, 0.22); }
+      if (d.kind === 'right') for (let i = -3; i <= 3; i += 2) addHalo(5.2, 1.55, i * 1.2, 1.3, 0.2);
       if (d.kind === 'back') for (let i = -4; i <= 4; i += 2) addHalo(i, 2.75, -3.9, 1.6, 0.35);
     }
     // ---- shop sign on the front facade (the player's own shop name)
     this.signTex = canvasTex(512, 128, () => {});
     const signMat = new THREE.MeshBasicMaterial({ map: this.signTex, toneMapped: false, transparent: true });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 0.95), signMat);
-    sign.position.set(-3.0, 0.7, 0.19);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 0.85), signMat);
+    sign.position.set(-3.1, 1.68, 0.2);
     // the sign lives on the cut-away front wall (index 3)
     this.walls[3].low.add(sign);
     this.walls[3].up.add(sign.clone());
-    this.walls[3].up.children[this.walls[3].up.children.length - 1].position.set(-3.0, 2.2, 0.2);
-    addHalo(-3.0, 0.8, 4.5, 4.2, 0.35);
+    this.walls[3].up.children[this.walls[3].up.children.length - 1].position.set(-3.1, 2.2, 0.2);
+    addHalo(-3.1, 1.7, 4.6, 4.4, 0.16);
   }
 
   setShopName(name: string) {
@@ -470,15 +652,18 @@ export class ShopScene {
     const cv = this.signTex.image as HTMLCanvasElement;
     const c = cv.getContext('2d')!;
     c.clearRect(0, 0, 512, 128);
-    c.fillStyle = '#20283e'; c.beginPath(); c.roundRect(0, 0, 512, 128, 22); c.fill();
-    // cart icon
-    c.strokeStyle = '#ffb25c'; c.lineWidth = 9; c.lineCap = 'round'; c.lineJoin = 'round';
-    c.beginPath(); c.moveTo(22, 40); c.lineTo(46, 40); c.lineTo(62, 84); c.lineTo(112, 84); c.lineTo(122, 52); c.lineTo(52, 52); c.stroke();
-    c.fillStyle = '#ffb25c'; c.beginPath(); c.arc(72, 100, 7, 0, 7); c.arc(104, 100, 7, 0, 7); c.fill();
-    c.fillStyle = '#ffffff'; c.textBaseline = 'middle'; c.textAlign = 'left';
-    let fs = 64; c.font = `800 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
-    while (c.measureText(n).width > 350 && fs > 24) { fs -= 4; c.font = `800 ${fs}px -apple-system, Helvetica, Arial, sans-serif`; }
-    c.fillText(n, 140, 68);
+    c.shadowColor = 'rgba(255,160,60,.9)'; c.shadowBlur = 14;
+    c.strokeStyle = '#ffb25c'; c.lineWidth = 8; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(16, 38); c.lineTo(38, 38); c.lineTo(54, 84); c.lineTo(104, 84); c.lineTo(114, 52); c.lineTo(46, 52); c.stroke();
+    c.fillStyle = '#ffb25c'; c.beginPath(); c.arc(64, 102, 7, 0, 7); c.arc(96, 102, 7, 0, 7); c.fill();
+    c.shadowBlur = 0; c.textBaseline = 'middle'; c.textAlign = 'left';
+    const words = n.split(' '); const w1 = words[0], w2 = words.slice(1).join(' ');
+    let fs = 70; const font = () => `800 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
+    c.font = font();
+    while (c.measureText(n).width > 360 && fs > 24) { fs -= 4; c.font = font(); }
+    c.shadowColor = 'rgba(255,255,255,.35)'; c.shadowBlur = 6;
+    c.fillStyle = w2 ? '#ffffff' : '#ffd9a0'; c.fillText(w1, 132, 66);
+    if (w2) { const x = 132 + c.measureText(w1 + ' ').width; c.shadowColor = 'rgba(255,150,40,.8)'; c.fillStyle = '#ffb030'; c.fillText(w2, x, 66); }
     this.signTex.needsUpdate = true;
   }
 
@@ -597,12 +782,12 @@ export class ShopScene {
     for (const m of AMBER_EMISSIVE) m.emissiveIntensity = (m.userData.base as number) * (led / 1.3);
     for (const h of this.halos) {
       const mt = h.material as THREE.SpriteMaterial | THREE.MeshBasicMaterial;
-      mt.opacity = (h.userData.base ?? 0.5) * halo * (this.quality >= 1 ? 0 : 1);
+      mt.opacity = (h.userData.base ?? 0.5) * halo * (this.quality >= 2 ? 0 : this.quality === 1 ? 1 : 0.3);
     }
     const day = 1 - Math.min(1, halo);
-    this.amberOutside.intensity = 12 * (0.35 + 0.65 * halo);
+    this.amberOutside.intensity = 6 * (0.35 + 0.65 * halo);
     const lit = this.isOpen ? 1 : 0.45;
-    this.lights.forEach((l) => (l.intensity = (7 * (0.5 + 0.5 * halo) + day * 1.5) * lit));
+    this.lights.forEach((l) => (l.intensity = (5.2 * (0.5 + 0.5 * halo) + day * 1.5) * lit));
     this.hemi.intensity *= this.isOpen ? 1 : 0.8;
     const sky = mc(a.bg, b.bg).getStyle();
     document.documentElement.style.setProperty('--sky-top', sky);
@@ -617,7 +802,8 @@ export class ShopScene {
     const r = () => Math.random();
     const bags = ['tote', 'backpack', 'basket', undefined] as const;
     const g = makePerson(SHIRTS[Math.floor(r() * SHIRTS.length)], SKINS[Math.floor(r() * SKINS.length)], HAIRS[Math.floor(r() * HAIRS.length)], {
-      bag: bags[Math.floor(r() * 4)], bun: r() < 0.2, ponytail: r() < 0.25, cap: r() < 0.25 ? SHIRTS[Math.floor(r() * SHIRTS.length)] : undefined,
+      bag: bags[Math.floor(r() * 4)], bun: r() < 0.15, ponytail: r() < 0.15, long: r() < 0.25, glasses: r() < 0.2,
+      skirt: r() < 0.2 ? [0x6b4f7a, 0x3f6a8a, 0x8a4a4a][Math.floor(r() * 3)] : undefined, cap: r() < 0.2 ? SHIRTS[Math.floor(r() * SHIRTS.length)] : undefined,
       pants: [0x35405c, 0x4a3f36, 0x2c3144, 0x5a6478][Math.floor(r() * 4)], jacket: r() < 0.4 ? [0x4f6b52, 0x6b4f3f, 0x3f4f7a][Math.floor(r() * 3)] : undefined,
       trim: SHIRTS[Math.floor(r() * SHIRTS.length)],
     });
@@ -702,10 +888,12 @@ export class ShopScene {
   private setQuality(q: number) {
     if (q === this.quality) return;
     this.quality = q;
-    this.renderer.setPixelRatio(q === 0 ? Math.min(window.devicePixelRatio, 2) : q === 1 ? Math.min(window.devicePixelRatio, 1.5) : 1);
+    this.renderer.setPixelRatio(q <= 0 ? Math.min(window.devicePixelRatio, 1.75) : q === 1 ? Math.min(window.devicePixelRatio, 1.5) : 1);
     this.sun.castShadow = q < 2;
+    if (q <= 0) this.ensureComposer();
+    if (this.reflector) this.reflector.visible = q <= 0;
     this.resize();
-    this.lookHour = -1; // re-apply halos
+    this.lookHour = -1; // re-apply halos and glow levels
   }
 
   private loop = () => {
@@ -719,6 +907,7 @@ export class ShopScene {
     this.fpsAcc.t += ms; this.fpsAcc.n++;
     if (this.fpsAcc.t > 2000) {
       this.fps = (this.fpsAcc.n * 1000) / this.fpsAcc.t;
+      this.fpsByQuality[this.quality] = this.fps;
       if (this.adaptive && !document.hidden && this.fps < 26 && this.quality < 2 && ms < 500) this.setQuality(this.quality + 1);
       this.fpsAcc = { t: 0, n: 0 };
     }
@@ -732,7 +921,7 @@ export class ShopScene {
       const facing = toCam.dot(w.normal) > 0.1;
       w.up.visible = !facing; w.low.visible = facing;
     }
-    this.renderer.render(this.scene, this.camera);
+    if (this.quality <= 0 && this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
   };
 
   dispose() { cancelAnimationFrame(this.raf); this.renderer.dispose(); }
