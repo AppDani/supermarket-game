@@ -2,7 +2,7 @@
 
 ## Art: the painted shop, people and faces (src/art/)
 
-TODO (licence, not cleared yet): the shop pictures (`shop-empty.webp`, `shop-full.webp`), the seven people (`people/*.webp`) and the six faces (`faces/*.webp`) were made on 30 Dec 2026 with Google Nano Banana 3 (an AI image model), through the owner's Magnific plan, using the project's own concept art as reference. The Magnific / Freepik terms for AI output, and Google's, are being checked by the owner's assistant. **Nothing from this folder may be pushed to the public repository or site until that is confirmed.** The full-size sources are kept outside the repository; the files here are the web copies (webp, about 650 KB in total).
+The shop pictures (`shop-empty.webp`, `shop-full.webp`), the seven people (`people/*.webp`) and the six faces (`faces/*.webp`) were made with AI: Google Nano Banana 3, through the owner's paid Magnific plan, in Dec 2026, using the project's own concept art as reference. Under Magnific's AI Products Terms the subscriber owns the output and may use it for any legal purpose; no attribution is required. The licence was checked and cleared by the owner (30 Dec 2026). The game shows "Art made with AI." at the bottom of the Money tab. The full-size sources are kept outside the repository; the files here are the web copies (webp, about 650 KB in total).
 
 ## Other
 

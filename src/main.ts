@@ -520,7 +520,8 @@ function moneyPanel(): string {
     ${od !== null ? `<div class="banner red inline"><b>Overdraft: ${od} day${od === 1 ? '' : 's'} left.</b> The bank charges 0.5% a day. Get above $0 or the shop goes bankrupt.</div>` : ''}
     <h2 class="sec">Sales, last days</h2>
     <div class="chart">${days.map((d) => `<div class="c"><div class="b ${d.soldOut.length ? 'out' : ''}" style="height:${Math.max(3, (d.sales / max) * 78)}px" title="${money(d.sales, 0)}"></div>${dayName(d.ts).slice(0, 2)}</div>`).join('')}</div>
-    <div class="muted">Striped bar: something sold out that day.</div>`;
+    <div class="muted">Striped bar: something sold out that day.</div>
+    <div class="muted artnote">Art made with AI.</div>`;
   return h;
 }
 

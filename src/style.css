@@ -446,3 +446,5 @@ body { letter-spacing: .1px; }
 @keyframes ringpulse { 50% { transform: scale(1.14); } }
 .stage .dbg { position: absolute; left: 0; top: 0; width: 675px; height: 900px; z-index: 400000; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .stage .c3 .ring { animation: none !important; } .stage.anim { transition: none; } }
+
+.artnote { margin-top: 10px; text-align: center; font-size: 13px; opacity: .8; }
