@@ -1,0 +1,55 @@
+// Energy method (100 pool, coffee) at 390x844: pill, chore costs, coffee states. Screenshots in OUT. Exit 1 on failure.
+import { chromium } from 'playwright';
+import fs from 'node:fs';
+const OUT = process.env.OUT || '/Users/danielarog/orca/workspaces/supermarket-game/playable-test-shots-v10/';
+fs.mkdirSync(OUT, { recursive: true });
+let fails = 0;
+const check = (n, ok, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${ok ? '' : '  ' + x}`); if (!ok) fails++; };
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+await ctx.addInitScript(() => { const R = Date; const base = new R(2026, 11, 29, 14, 20).getTime(); const t0 = R.now();
+  class D extends R { constructor(...a) { if (a.length) super(...a); else super(base + (R.now() - t0)); } static now() { return base + (R.now() - t0); } } window.Date = D; });
+const page = await ctx.newPage(); const errors = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(e.message));
+await page.goto('http://localhost:5199/supermarket-game/'); await page.waitForTimeout(1500);
+await page.locator('[data-act="open"]').first().click({ force: true }); await page.waitForTimeout(1500);
+const set = (p) => page.evaluate((p) => { const h = window.__shop, s = h.state; s.questions = []; Object.assign(s, p); h.refresh(); }, p);
+const shot = async (n) => { await page.waitForTimeout(700); await page.screenshot({ path: OUT + n + '.png' }); console.log(OUT + n + '.png'); };
+const pill = () => page.evaluate(() => { const e = document.getElementById('p-energy'); const b = e.querySelector('b'); const r = e.getBoundingClientRect(); const br = b.getBoundingClientRect(); return { text: b.textContent, h: br.height, fs: parseFloat(getComputedStyle(b).fontSize), w: r.width, right: r.right, hud: document.getElementById('hud').getBoundingClientRect().right }; });
+await page.evaluate(() => window.__shop.show('shop'));
+await set({ energy: 100, dirt: 60, garbage: 60, cash: 3000, coffeeDay: undefined, coffees: 0 });
+let p = await pill(); check('pill reads 100/100', p.text === '100/100', p.text); check('pill text does not wrap and is 13px+', p.h < 24 && p.fs >= 13, JSON.stringify(p));
+await shot('01-main-energy-pill');
+await set({ energy: 64 }); await page.evaluate(() => window.__shop.show('shop')); await page.waitForTimeout(400);
+const rows = await page.evaluate(() => [...document.querySelectorAll('#panel .btn.act')].map((b) => ({ act: b.dataset.act, t: b.textContent.replace(/\s+/g, ' ').trim(), h: b.getBoundingClientRect().height, dis: b.disabled })));
+console.log(rows);
+check('clean and garbage buttons show 10 energy', rows.filter((r) => r.act === 'clean' || r.act === 'garbage').every((r) => /10 energy/.test(r.t)), JSON.stringify(rows));
+check('coffee button shows $4 and +25', rows.some((r) => r.act === 'coffee' && /\$4/.test(r.t) && /\+25/.test(r.t)), JSON.stringify(rows));
+check('buttons are 48px tall or more', rows.every((r) => r.h >= 48), JSON.stringify(rows));
+await page.evaluate(() => { document.getElementById('panel').scrollTop = 0; }); await shot('02-chores-with-costs');
+// low energy: reason with minutes
+await set({ energy: 4 }); await page.evaluate(() => window.__shop.show('shop')); await page.waitForTimeout(400);
+const txt = await page.evaluate(() => document.getElementById('panel').textContent);
+check('low energy shows minutes until enough', /needs 10 energy, \d+ min to go/.test(txt), txt.slice(0, 400));
+await shot('03-chores-low-energy');
+// coffee: normal, disabled for cash, after use above 100, disabled at 4 used
+await set({ energy: 70, cash: 3000 });
+const coffee = () => page.evaluate(() => { const b = document.querySelector('#panel [data-act="coffee"]'); return { dis: b.disabled, t: b.closest('.row').textContent.replace(/\s+/g, ' ').trim() }; });
+await page.evaluate(() => window.__shop.show('shop')); await page.waitForTimeout(400);
+let c = await coffee(); check('coffee enabled with 4 left', !c.dis && /4 left today/.test(c.t), JSON.stringify(c));
+await shot('04-coffee-normal');
+await set({ cash: 3 }); await page.evaluate(() => window.__shop.show('shop')); await page.waitForTimeout(400);
+c = await coffee(); check('coffee disabled with a reason when cash is low', c.dis && /Not enough cash/.test(c.t), JSON.stringify(c));
+await shot('05-coffee-disabled-cash');
+await set({ cash: 3000, energy: 90 }); await page.evaluate(() => window.__shop.show('shop')); await page.waitForTimeout(400);
+await page.locator('[data-act="coffee"]').click(); await page.waitForTimeout(500);
+p = await pill(); check('after one coffee from 90 the pill reads 115/125', p.text === '115/125', p.text);
+check('pill fits the hud', p.right <= p.hud + 1, JSON.stringify(p));
+const edge = await page.evaluate(() => [...document.querySelectorAll('#hud > *')].map((e) => Math.round(e.getBoundingClientRect().right)).pop());
+check('every hud item ends inside the 390px screen', edge <= 390, String(edge));
+await shot('06-coffee-after-use-above-100');
+for (let i = 0; i < 3; i++) { await page.evaluate(() => { window.__shop.state.energy = 20; window.__shop.refresh(); }); await page.locator('[data-act="coffee"]').click(); await page.waitForTimeout(300); }
+c = await coffee(); check('coffee disabled after 4 used', c.dis && /No more coffee today/.test(c.t) && /0 left/.test(c.t), JSON.stringify(c));
+await shot('07-coffee-disabled-4-used');
+check('no console errors', errors.length === 0, errors.join(' | '));
+await browser.close(); process.exit(fails ? 1 : 0);

@@ -25,7 +25,7 @@ await page.goto(GAME_URL);
 await page.waitForTimeout(1500);
 await click('[data-act="open"]');
 await page.waitForTimeout(1500);
-await ev(() => { const h = window.__shop; h.state.questions = []; h.state.energy = 10; h.refresh(); });
+await ev(() => { const h = window.__shop; h.state.questions = []; h.state.energy = 100; h.refresh(); });
 
 // 1 main screen with the "Do this now" hint (give it something to say: a delivery sitting in boxes)
 await ev(() => {

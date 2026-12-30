@@ -53,8 +53,15 @@ export const MAX_SLOTS = 18;
 /** Price of the 11th to the 18th spot, in order. A new spot works from the next 07:00. First guess, to tune. */
 export const SPOT_COSTS = [450, 700, 1000, 1400, 1900, 2500, 3200, 4000];
 export const SHELF_CAP = 20; // units a shelf slot holds; refilled from the back room every hour
-export const ENERGY_MAX = 10;
-export const ENERGY_PER_HOUR = 1 / 1.5; // +1 every 90 minutes
+export const ENERGY_MAX = 100;
+export const ENERGY_EXTRA_MAX = 125; // coffee can lift energy above ENERGY_MAX, up to here
+export const ENERGY_PER_HOUR = 60 / 9; // +1 point every 9 minutes of game time (only below ENERGY_MAX)
+export const MIN_PER_ENERGY = 9;
+export const CHORE_COST = 10; // cleaning, garbage, unpacking
+export const RUSH_COST = 20; // serving a short rush
+export const COFFEE_PRICE = 4;
+export const COFFEE_ENERGY = 25;
+export const COFFEE_PER_DAY = 4;
 export const GOOD_DAY_CUSTOMERS = 90;
 export const RENT = 700;
 export const ELECTRICITY = 175;

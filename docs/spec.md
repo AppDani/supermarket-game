@@ -63,7 +63,9 @@ You open a tiny neighborhood market with little cash and nobody to help. **(you)
 
 **Working alone**
 - At the start you do everything yourself, from the finances to cleaning and taking out the garbage. **(you)**
-- Physical work uses energy. You hold up to 10 points and regain 1 every 90 minutes. Cleaning, garbage and unpacking cost 1 each; serving a short rush of customers costs 2.
+- Physical work uses energy. You hold up to 100 points and regain 1 every 9 minutes of game time (also while the phone is away). Regain only happens below 100. Cleaning, garbage and unpacking cost 10 each; serving a short rush of customers costs 20. When energy is too low the button says how many minutes until there is enough.
+- Coffee: the coffee corner sells a coffee for $4. It gives +25 energy and can lift energy above 100, up to a maximum of 125. At most 4 coffees per shop day. It needs the cash (no overdraft) and uses no energy. The energy pill reads N/100, and N/125 while above 100.
+- Old saves hold energy as 0 to 10; they are multiplied by 10 when loaded (marked by `energyScale: 100`).
 - Thinking is free: prices, orders, shelves, reports and customer questions never use energy. That is why there is always something to do.
 - A chore takes a few taps. Skipping it has a price: a dirty shop loses reputation, and unpacked goods can't be sold.
 - When you serve in person you sell more and hear more. When you are away the shop still sells, but loses some customers at busy hours.

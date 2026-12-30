@@ -172,7 +172,7 @@ function playDays(seed: number, spots: number, days: number, order: string[]) {
   for (let hour = 0; hour < 24 * days; hour++) {
     ts += HOUR_MS;
     advance(s, ts, 'present');
-    s.rep = 50; s.dirt = 0; s.garbage = 0; s.energy = 10; // hold the shop at a "good day" level, like the spec numbers
+    s.rep = 50; s.dirt = 0; s.garbage = 0; s.energy = 100; // hold the shop at a "good day" level, like the spec numbers
     const h = new Date(ts).getHours();
     if (h === 7) for (const o of s.orders) if (o.arrived) unpackOrder(s, ts, o.id);
     if (h === 21) placeOrder(s, ts, mine.map((pid) => ({ pid, qty: Math.ceil(PRODUCT_BY_ID[pid].goodDay * 1.3) })));

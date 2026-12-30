@@ -459,3 +459,10 @@ body { letter-spacing: .1px; }
 
 /* the picture's own colours, blurred, fill the free space around it */
 .stagehost .backdrop { position: absolute; inset: -30px; background-size: cover; background-position: center 40%; filter: blur(22px) brightness(.8) saturate(1); pointer-events: none; }
+
+/* ===== energy 100 pool, coffee extra ===== */
+#p-energy .er b { white-space: nowrap; }
+#p-energy .bar.extra > i { background: linear-gradient(90deg, #f4a93b, #ffd27a); box-shadow: 0 0 10px rgba(244,169,59,.8); }
+.btn.small.act .en { white-space: nowrap; }
+.row.coffee .sub { max-width: 100%; }
+#p-energy.over { padding: 5px 7px 5px 5px; gap: 3px; } #p-energy.over .ico { width: 18px; height: 18px; } #p-energy.over .er { gap: 2px; } #p-energy.over .er b { font-size: 14px; } #p-energy.over .eg { min-width: 0; }

@@ -108,8 +108,11 @@ export interface GameState {
   nextHour: number; // start of the next hour to simulate
   cash: number;
   rep: number;
-  energy: number;
+  energy: number; // 0..100, up to 125 after coffee
   energyTs: number;
+  energyScale?: 100; // saves from before the 100-point pool have no mark and are multiplied by 10 on load
+  coffeeDay?: number; // dayNo of the coffees counted in `coffees`
+  coffees?: number;
   dayNo: number;
   prices: Record<string, number>;
   shelves: (string | null)[]; // active today

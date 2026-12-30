@@ -1,6 +1,6 @@
 // The simulation: plain functions, no rendering, no browser APIs except Date for local time.
 import {
-  AWAY_PEAK_FACTOR, CLOSE_HOUR, DAY_MS, ELECTRICITY, ENERGY_MAX, ENERGY_PER_HOUR, GOOD_DAY_CUSTOMERS,
+  AWAY_PEAK_FACTOR, CLOSE_HOUR, DAY_MS, ELECTRICITY, ENERGY_MAX, ENERGY_PER_HOUR, ENERGY_EXTRA_MAX, MIN_PER_ENERGY, CHORE_COST, RUSH_COST, COFFEE_PRICE, COFFEE_ENERGY, COFFEE_PER_DAY, GOOD_DAY_CUSTOMERS,
   HOUR_MS, HOUR_WEIGHT, OPENING_CROWD, OPEN_HOUR, OVERDRAFT_DAYS, OVERDRAFT_RATE, PEAK_HOURS, PRODUCTS, STARTER_PRODUCTS,
   PRODUCT_BY_ID, RENT, REQUEST_ITEMS, SUPPLIER, SERVED_FACTOR, SHELF_CAP, START_CASH, START_SLOTS, MAX_SLOTS, SPOT_COSTS,
 } from './data';
@@ -55,7 +55,7 @@ export function newGame(seed: number, nowTs: number): GameState {
   while (shelves.length < START_SLOTS) shelves.push(null);
   return {
     v: 1, seed, startTs: nowTs, skipMs: 0, nextHour: hourStart(nowTs),
-    cash: START_CASH, rep: 50, energy: ENERGY_MAX, energyTs: nowTs, dayNo: 0,
+    cash: START_CASH, rep: 50, energy: ENERGY_MAX, energyTs: nowTs, energyScale: 100, dayNo: 0,
     prices, shelves: [...shelves], plan: [...shelves], lots, orders: [], nextOrderId: 1,
     dirt: 0, garbage: 0, questions: [], nextQId: 1, requests: {},
     overdraftSince: null, bankrupt: null, today: emptyDay(), days: [],
@@ -226,9 +226,33 @@ function makeQuestion(s: GameState, rng: () => number, t: number, R: Report | nu
 
 export function regenEnergy(s: GameState, ts: number) {
   if (ts > s.energyTs) {
-    s.energy = Math.min(ENERGY_MAX, s.energy + ((ts - s.energyTs) / HOUR_MS) * ENERGY_PER_HOUR);
+    // Energy comes back only below ENERGY_MAX; coffee extra above it stays until used.
+    if (s.energy < ENERGY_MAX) s.energy = Math.min(ENERGY_MAX, s.energy + ((ts - s.energyTs) / HOUR_MS) * ENERGY_PER_HOUR);
     s.energyTs = ts;
   }
+}
+
+/** Minutes of game time until `cost` energy is available (0 when there is enough). */
+export function minutesUntilEnergy(s: GameState, ts: number, cost: number): number {
+  regenEnergy(s, ts);
+  return s.energy + 1e-9 >= cost ? 0 : Math.ceil((cost - s.energy) * MIN_PER_ENERGY - 1e-9);
+}
+
+export function coffeesLeft(s: GameState): number {
+  return s.coffeeDay === s.dayNo ? Math.max(0, COFFEE_PER_DAY - (s.coffees ?? 0)) : COFFEE_PER_DAY;
+}
+
+/** Buy a coffee at the corner: $4, +25 energy, may go above 100 up to 125, 4 per shop day. No overdraft. */
+export function buyCoffee(s: GameState, now: number): ActionResult {
+  regenEnergy(s, now);
+  if (coffeesLeft(s) <= 0) return fail(`That is ${COFFEE_PER_DAY} coffees today. More tomorrow.`);
+  if (s.energy >= ENERGY_EXTRA_MAX - 1e-9) return fail('You are as awake as you can get.');
+  if (s.cash < COFFEE_PRICE) return fail(`Not enough cash for a coffee ($${COFFEE_PRICE}).`);
+  s.cash = round2(s.cash - COFFEE_PRICE);
+  s.energy = Math.min(ENERGY_EXTRA_MAX, s.energy + COFFEE_ENERGY);
+  if (s.coffeeDay !== s.dayNo) { s.coffeeDay = s.dayNo; s.coffees = 0; }
+  s.coffees = (s.coffees ?? 0) + 1;
+  return { ok: true, msg: `Coffee: +${COFFEE_ENERGY} energy.` };
 }
 
 // ---------- the hourly step ----------
@@ -488,6 +512,8 @@ export function migrateSave(raw: unknown): GameState | null {
   s.plan = Array.from({ length: n }, (_, i) => known(s.plan[i]));
   s.shelves = Array.from({ length: Math.max(START_SLOTS, Math.min(MAX_SLOTS, s.shelves.length)) }, (_, i) => known(s.shelves[i]));
   s.lots = s.lots.filter((l) => PRODUCT_BY_ID[l.pid]);
+  if (s.energyScale !== 100) { s.energy = (Number.isFinite(s.energy) ? s.energy : 10) * 10; s.energyScale = 100; } // old saves held 0..10
+  s.energy = Math.max(0, Math.min(ENERGY_EXTRA_MAX, s.energy));
   s.requests ??= {};
   s.standing ??= [];
   s.nextStandingId ??= 1 + Math.max(0, ...s.standing.map((o) => o.id));
@@ -651,21 +677,21 @@ export function placeOrder(s: GameState, now: number, lines: { pid: string; qty:
 export function unpackOrder(s: GameState, now: number, orderId: number): ActionResult {
   const lots = s.lots.filter((l) => l.orderId === orderId && l.boxed);
   if (!lots.length) return fail('Nothing to unpack.');
-  if (!spend(s, now, 1)) return fail('Too tired. Energy comes back 1 per 90 minutes.');
+  if (!spend(s, now, CHORE_COST)) return fail('Too tired. Energy comes back 1 point every 9 minutes, or have a coffee.');
   for (const l of lots) l.boxed = false;
   return { ok: true, msg: 'Unpacked. The goods are on the shelves.' };
 }
 
 export function cleanShop(s: GameState, now: number): ActionResult {
   if (s.dirt < 5) return fail('The shop is already clean.');
-  if (!spend(s, now, 1)) return fail('Too tired. Energy comes back 1 per 90 minutes.');
+  if (!spend(s, now, CHORE_COST)) return fail('Too tired. Energy comes back 1 point every 9 minutes, or have a coffee.');
   s.dirt = 0;
   return { ok: true, msg: 'Floors cleaned.' };
 }
 
 export function takeOutGarbage(s: GameState, now: number): ActionResult {
   if (s.garbage < 5) return fail('No garbage to take out.');
-  if (!spend(s, now, 1)) return fail('Too tired. Energy comes back 1 per 90 minutes.');
+  if (!spend(s, now, CHORE_COST)) return fail('Too tired. Energy comes back 1 point every 9 minutes, or have a coffee.');
   s.garbage = 0;
   return { ok: true, msg: 'Garbage taken out.' };
 }
@@ -675,7 +701,7 @@ export function openingCrowd(s: GameState, now: number): ActionResult & { sales?
   if (s.opened) return fail('Already opened.');
   s.opened = true;
   regenEnergy(s, now);
-  s.energy = Math.max(0, s.energy - 2); // serving a rush costs 2
+  s.energy = Math.max(0, s.energy - RUSH_COST); // serving a rush costs 20
   const rng = mulberry32(hash(s.seed, 4242));
   const sold: Record<string, number> = {};
   const res = sellBatch(s, OPENING_CROWD, rng, null, sold);
@@ -692,12 +718,12 @@ export function canServe(s: GameState, now: number): boolean {
   return !s.servedHours[Math.floor(hourStart(now) / HOUR_MS)];
 }
 
-/** Serve the queue at the counter yourself. Costs 2 energy, sells extra, and you hear more. */
+/** Serve the queue at the counter yourself. Costs 20 energy, sells extra, and you hear more. */
 export function serveRush(s: GameState, now: number): ActionResult & { sales?: number; customers?: number } {
   if (!isOpenHour(now)) return fail('The shop is closed.');
   const hi = Math.floor(hourStart(now) / HOUR_MS);
   if (s.servedHours[hi]) return fail('You already served this hour.');
-  if (!spend(s, now, 2)) return fail('Too tired. Energy comes back 1 per 90 minutes.');
+  if (!spend(s, now, RUSH_COST)) return fail('Too tired. Energy comes back 1 point every 9 minutes, or have a coffee.');
   s.servedHours[hi] = true;
   s.serveCount++;
   const n = rushSize(s, now);

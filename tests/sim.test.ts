@@ -16,11 +16,11 @@ describe('good day numbers', () => {
       for (let hour = 0; hour < 24 * 28; hour++) {
         ts += HOUR_MS;
         advance(s, ts, 'present');
-        s.rep = 50; s.dirt = 0; s.garbage = 0; s.energy = 10; // hold the shop at a "good day" level
+        s.rep = 50; s.dirt = 0; s.garbage = 0; s.energy = 100; // hold the shop at a "good day" level
         const h = new Date(ts).getHours();
         if (h === 7) {
           for (const o of s.orders) if (o.arrived) unpackOrder(s, ts, o.id);
-          s.energy = 10;
+          s.energy = 100;
         }
         if (h === 21) {
           // Order 30% above a good day for each product: a careful but not perfect owner, so some goods expire.
@@ -93,12 +93,12 @@ describe('first visit and serving', () => {
     expect(s.today.customers).toBe(10);
     expect(s.cash).toBeGreaterThan(3000 + 50);
   });
-  it('serving costs 2 energy and sells extra', () => {
+  it('serving costs 20 energy and sells extra', () => {
     const now = at(2027, 1, 4, 12) + 5 * 60000;
     const s = newGame(1, now);
     const r = serveRush(s, now);
     expect(r.ok).toBe(true);
-    expect(s.energy).toBeCloseTo(8, 1);
+    expect(s.energy).toBeCloseTo(80, 1);
     expect(serveRush(s, now).ok).toBe(false);
   });
 });

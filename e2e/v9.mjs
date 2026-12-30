@@ -32,7 +32,7 @@ const b64 = (f, t) => `data:${t};base64,` + fs.readFileSync(f).toString('base64'
   await page.waitForTimeout(2500);
   const click = async (sel) => { await page.locator(sel).first().click({ timeout: 20000, force: true }); await page.waitForTimeout(300); };
   await click('[data-act="open"]'); await page.waitForTimeout(1500);
-  await page.evaluate(() => { const h = window.__shop; h.state.questions = []; h.state.energy = 10; h.refresh(); });
+  await page.evaluate(() => { const h = window.__shop; h.state.questions = []; h.state.energy = 100; h.refresh(); });
   if (want('01-main-dusk')) {
     await page.evaluate(() => { const h = window.__shop, s = h.state; s.lots.push({ pid: 'milk', qty: 40, arrive: h.now(), exp: h.now() + 5 * 86400000, boxed: true, unitCost: 1.3, orderId: 77 }); h.refresh(); });
     await shot(page, '01-main-dusk');

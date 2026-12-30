@@ -2,11 +2,11 @@ import './style.css';
 import { adoptPlan, nextRev, saveAction } from './sim/savesync';
 import { ShopView } from './scene/view';
 import {
-  CATEGORIES, CLOSE_HOUR, ENERGY_MAX, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, SUPPLIER,
+  CATEGORIES, CHORE_COST, CLOSE_HOUR, COFFEE_ENERGY, COFFEE_PRICE, ENERGY_EXTRA_MAX, ENERGY_MAX, RUSH_COST, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, SUPPLIER,
 } from './sim/data';
 import {
   advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, liveStanding, standingDraft, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame,
-  nextBills, okStock, openingCrowd, orderQuote, overdraftDaysLeft, placeOrder, regenEnergy, rushSize, serveRush,
+  nextBills, okStock, openingCrowd, orderQuote, overdraftDaysLeft, placeOrder, regenEnergy, rushSize, serveRush, buyCoffee, coffeesLeft, minutesUntilEnergy,
   setPlanSlot, setPrice, stockValue, takeOutGarbage, unpackOrder,
 } from './sim/engine';
 import { answer, describe } from './sim/questions';
@@ -143,11 +143,12 @@ function renderHud() {
   regenEnergy(state, t);
   const open = isOpenHour(t);
   const e = Math.floor(state.energy + 1e-9);
+  const over = e > ENERGY_MAX;
   const od = overdraftDaysLeft(state, t);
   const hud = $('hud');
   hud.innerHTML = `
     <div class="pill" id="p-cash">${COIN}<span class="big ${state.cash < 0 ? 'neg' : ''}">${money(state.cash, 0)}</span></div>
-    <div class="pill" id="p-energy" aria-label="Energy ${e} of ${ENERGY_MAX}"><div class="eg"><div class="er">${BOLT}<b>${e}/${ENERGY_MAX}</b></div><div class="bar"><i style="width:${(state.energy / ENERGY_MAX) * 100}%"></i></div></div></div>
+    <div class="pill ${over ? 'over' : ''}" id="p-energy" aria-label="Energy ${e} of ${over ? ENERGY_EXTRA_MAX : ENERGY_MAX}${over ? ', extra from coffee' : ''}"><div class="eg"><div class="er">${BOLT}<b>${e}/${over ? ENERGY_EXTRA_MAX : ENERGY_MAX}</b></div><div class="bar ${over ? 'extra' : ''}"><i style="width:${Math.min(100, (state.energy / ENERGY_MAX) * 100)}%"></i></div></div></div>
     <div class="chip" id="p-clock" aria-label="Shop clock, ${open ? 'open' : 'closed'}. Press and hold for skip ahead."><span class="dot ${open ? 'on' : ''}"></span><span class="ct"><b>${dayName(t).slice(0, 3)} ${hhmm(t)}</b><small>${open ? 'Open' : 'Closed'}</small></span></div>
     <div class="chip rep" aria-label="Reputation ${Math.round(state.rep)}">${STAR}<b>${Math.round(state.rep)}</b></div>
     ${od !== null ? `<div class="banner red">Overdraft: ${od} day${od === 1 ? '' : 's'} left to get back above $0.</div>` : ''}`;
@@ -285,7 +286,7 @@ function shopPanel(): string {
   const tot = dayTotals(state);
   let h = '';
   if (!state.opened) {
-    h += `<div class="qtop">${ownerPortrait}<div class="qbody"><div class="qwho">${PERSON} You, the owner and cashier</div><div class="bubble">About 10 customers are waiting outside for the opening. Serve them yourself: it costs 2 energy.</div></div></div>
+    h += `<div class="qtop">${ownerPortrait}<div class="qbody"><div class="qwho">${PERSON} You, the owner and cashier</div><div class="bubble">About 10 customers are waiting outside for the opening. Serve them yourself: it costs ${RUSH_COST} energy.</div></div></div>
       <label class="muted" for="shopname">Name your shop (shown on the sign)</label>
       <input id="shopname" maxlength="18" value="${escAttr(shopDraft ?? state.shopName ?? '')}" placeholder="Corner Shop" autocomplete="off">
       <button class="btn primary" data-act="open">Open the doors</button>`;
@@ -298,10 +299,11 @@ function shopPanel(): string {
   if (open && hint.id !== 'serve') {
     const n = rushSize(state, t);
     h += canServe(state, t)
-      ? `<div class="card"><div class="bubble sm">About ${n} customers are at the till. You can serve them yourself; it needs 2 energy.</div>
-        <button class="btn primary" data-act="serve" ${state.energy < 2 ? 'disabled' : ''}>Serve the queue · 2 energy</button></div>`
+      ? `<div class="card"><div class="bubble sm">About ${n} customers are at the till. You can serve them yourself; it needs ${RUSH_COST} energy${state.energy < RUSH_COST ? ` (${energyWait(RUSH_COST)})` : ''}.</div>
+        <button class="btn primary" data-act="serve" ${state.energy < RUSH_COST ? 'disabled' : ''}>Serve the queue · ${RUSH_COST} energy</button></div>`
       : `<div class="muted" style="margin:2px 0 8px">You already served the queue this hour.</div>`;
   }
+  h += coffeeRow();
   h += `<h2 class="sec">Chores</h2>`;
   h += choreRow('Clean the floors', state.dirt >= 5 ? `Dirt ${Math.round(state.dirt)}%` : 'Spotless', state.dirt >= 5, 'clean', 'Clean');
   h += choreRow('Take out the garbage', state.garbage >= 5 ? `Garbage ${Math.round(state.garbage)}%` : 'Nothing to take out', state.garbage >= 5, 'garbage', 'Take out');
@@ -315,10 +317,22 @@ function shopPanel(): string {
   h += requestsBlock();
   return h;
 }
+function energyWait(cost: number): string {
+  const m = minutesUntilEnergy(state, now(), cost);
+  return m >= 120 ? `about ${Math.round(m / 60)} hours to go` : `${m} min to go`;
+}
 function choreRow(title: string, sub: string, enabled: boolean, act: string, verb: string): string {
-  const need = state.energy < 1;
-  return `<div class="row"><div class="grow"><b>${title}</b><div class="sub">${sub}${enabled && need ? ' · needs 1 energy' : ''}</div></div>
-    <button class="btn small act" data-act="${act}" ${enabled && !need ? '' : 'disabled'}>${enabled ? verb : 'Done'}${enabled ? '<span class="en">1 energy</span>' : ''}</button></div>`;
+  const need = state.energy + 1e-9 < CHORE_COST;
+  return `<div class="row"><div class="grow"><b>${title}</b><div class="sub">${sub}${enabled && need ? ` · needs ${CHORE_COST} energy, ${energyWait(CHORE_COST)}` : ''}</div></div>
+    <button class="btn small act" data-act="${act}" ${enabled && !need ? '' : 'disabled'}>${enabled ? verb : 'Done'}${enabled ? `<span class="en">${CHORE_COST} energy</span>` : ''}</button></div>`;
+}
+function coffeeRow(): string {
+  const left = coffeesLeft(state);
+  const full = state.energy >= ENERGY_EXTRA_MAX - 1e-9;
+  const poor = state.cash < COFFEE_PRICE;
+  const why = left <= 0 ? 'No more coffee today' : full ? 'You are fully awake' : poor ? `Not enough cash (${money(COFFEE_PRICE, 0)})` : '';
+  return `<div class="row coffee"><div class="grow"><b>Coffee corner</b><div class="sub">${why ? why + ' · ' : ''}+${COFFEE_ENERGY} energy, can go up to ${ENERGY_EXTRA_MAX} · ${left} left today</div></div>
+    <button class="btn small act teal" data-act="coffee" ${why ? 'disabled' : ''}>Coffee<span class="en">${money(COFFEE_PRICE, 0)} · +${COFFEE_ENERGY}</span></button></div>`;
 }
 
 // ----- chips -----
@@ -741,6 +755,7 @@ document.addEventListener('click', (ev) => {
     case 'open': {
       { const inp = document.getElementById('shopname') as HTMLInputElement | null; state.shopName = (inp?.value ?? shopDraft ?? '').trim().slice(0, 18) || 'Corner Shop'; shopDraft = null; } const r = openingCrowd(state, t); if (r.ok) { scene.rush(Math.min(6, r.customers ?? 6)); } msg = r.msg; break; }
     case 'serve': { const r = serveRush(state, t); if (r.ok) scene.rush(Math.min(6, r.customers ?? 4)); msg = r.msg; break; }
+    case 'coffee': msg = buyCoffee(state, t).msg; break;
     case 'clean': msg = cleanShop(state, t).msg; break;
     case 'garbage': msg = takeOutGarbage(state, t).msg; break;
     case 'unpack': msg = unpackOrder(state, t, Number(a)).msg; break;
