@@ -466,3 +466,24 @@ body { letter-spacing: .1px; }
 .btn.small.act .en { white-space: nowrap; }
 .row.coffee .sub { max-width: 100%; }
 #p-energy.over { padding: 5px 7px 5px 5px; gap: 3px; } #p-energy.over .ico { width: 18px; height: 18px; } #p-energy.over .er { gap: 2px; } #p-energy.over .er b { font-size: 14px; } #p-energy.over .eg { min-width: 0; }
+
+/* ===== top bar must fit 360px: cash, energy, clock, reputation in one row, text stays 13px+ ===== */
+@media (max-width: 420px) {
+  #hud { left: 4px; right: 4px; gap: 4px; }
+  #hud .pill, #hud .chip { min-height: 48px; }
+  #p-cash { padding: 4px 9px 4px 5px; gap: 4px; } #p-cash .big { font-size: 16px; } #p-cash .ico.coin { width: 22px; height: 22px; }
+  #p-energy, #p-energy.over { padding: 4px 8px 4px 5px; gap: 3px; flex: 0 1 auto; }
+  #p-energy .ico, #p-energy.over .ico { width: 17px; height: 17px; }
+  #p-energy .eg, #p-energy.over .eg { min-width: 0; gap: 3px; } #p-energy .er, #p-energy.over .er { gap: 2px; }
+  #p-energy .er b, #p-energy.over .er b { font-size: 14px; }
+  #hud .chip { padding: 0 8px; gap: 5px; } #hud .chip .ct b { font-size: 14px; }
+  #hud .chip .dot { display: none; }
+  #hud .chip.rep { padding: 0 8px 0 6px; gap: 3px; } #hud .chip.rep .ico { width: 18px; height: 18px; } #hud .chip.rep b { font-size: 15px; }
+}
+@media (max-width: 420px) {
+  #p-energy, #p-energy.over { flex: 0 0 auto; padding: 4px 6px 4px 4px; }
+  #hud .chip { padding: 0 6px; gap: 4px; } #hud .chip.rep { padding: 0 6px 0 4px; }
+  #p-cash { padding: 4px 7px 4px 4px; }
+}
+@media (max-width: 420px) { #p-cash .big { font-size: 15px; } #hud { left: 3px; right: 3px; } }
+@media (max-width: 420px) { #hud { gap: 3px; } }
