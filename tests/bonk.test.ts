@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { advance, cancelStanding, liveStanding, newGame, setStanding, standingDraft, findStanding, standingAt, nextRunAfter } from '../src/sim/engine';
-import { nextRev, saveAction } from '../src/sim/savesync';
+import { adoptPlan, nextRev, saveAction } from '../src/sim/savesync';
 
 const at = (y: number, m: number, d: number, h = 0) => new Date(y, m - 1, d, h, 0, 0, 0).getTime();
 const MON_10 = at(2027, 1, 4, 10);
@@ -54,4 +54,26 @@ describe('bug 4: a stale tab never overwrites a newer save', () => {
     expect(saveAction(3, 5)).toBe('adopt'); // another tab saved newer
   });
   it('a write is always newer than what it replaced', () => { expect(nextRev(3, 3)).toBe(4); });
+});
+
+describe('bug 6: adopting a newer save keeps the player\'s work', () => {
+  const ui = { soEdit: null, soExisted: false, hasShopDraft: false, shopWasOpen: true };
+  it('changed data alone resets nothing', () => {
+    expect(adoptPlan(ui, { opened: true, standing: [] })).toEqual({ resetEditor: false, resetShopDraft: false, message: null });
+  });
+  it('an open editor for a repeat order that still exists stays open', () => {
+    expect(adoptPlan({ ...ui, soEdit: 'coffee', soExisted: true }, { opened: true, standing: [{ pid: 'coffee' }] }).resetEditor).toBe(false);
+  });
+  it('an editor setting up a new order stays open even though the order is not saved yet', () => {
+    expect(adoptPlan({ ...ui, soEdit: 'coffee', soExisted: false }, { opened: true, standing: [] }).resetEditor).toBe(false);
+  });
+  it('an editor whose order vanished is closed, with one line saying so', () => {
+    const p = adoptPlan({ ...ui, soEdit: 'coffee', soExisted: true }, { opened: true, standing: [] });
+    expect(p.resetEditor).toBe(true);
+    expect(p.message).toMatch(/another tab/);
+  });
+  it('typed shop name is dropped only when another tab opened the shop', () => {
+    expect(adoptPlan({ ...ui, hasShopDraft: true, shopWasOpen: false }, { opened: false }).resetShopDraft).toBe(false);
+    expect(adoptPlan({ ...ui, hasShopDraft: true, shopWasOpen: false }, { opened: true }).resetShopDraft).toBe(true);
+  });
 });

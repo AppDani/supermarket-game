@@ -1,5 +1,5 @@
 import './style.css';
-import { nextRev, saveAction } from './sim/savesync';
+import { adoptPlan, nextRev, saveAction } from './sim/savesync';
 import { ShopScene } from './scene/shop';
 import {
   CATEGORIES, CLOSE_HOUR, ENERGY_MAX, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, SUPPLIER,
@@ -68,20 +68,30 @@ function load(): GameState {
 }
 function fresh(): GameState { myRev = storedRev(); return newGame((Math.random() * 2 ** 31) | 0, Date.now()); }
 // A tab that is not the newest must never overwrite a newer save: it loads that one instead.
+let savedJson = ''; // what this tab last wrote or loaded: an unchanged state is never written again
 function save() {
   try {
     const stored = storedRev();
     if (saveAction(myRev, stored) === 'adopt') { adoptNewerSave(); return; }
+    const json = JSON.stringify(state);
+    if (json === savedJson) return; // nothing changed: do not bump the revision, other tabs have nothing to adopt
+    savedJson = json;
     myRev = nextRev(myRev, stored);
-    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    localStorage.setItem(SAVE_KEY, json);
     localStorage.setItem(REV_KEY, String(myRev));
   } catch { /* storage full or blocked */ }
 }
+// Take the newer data but keep what the player is in the middle of (basket, editors, overlays, typed text, scroll).
 function adoptNewerSave() {
+  const wasOpen = state.opened;
+  const existed = soEdit !== null && (state.standing ?? []).some((o) => o.pid === soEdit);
   state = load();
-  draft = {}; overlay = 'none'; pendingReport = null; skipOpen = false; shopDraft = null; resetViews();
-  lastTick = Date.now();
+  try { savedJson = JSON.stringify(state); } catch { /* ignore */ }
+  const plan = adoptPlan({ soEdit, soExisted: existed, hasShopDraft: shopDraft !== null, shopWasOpen: wasOpen }, state);
+  if (plan.resetEditor) { soEdit = null; soDraft = null; }
+  if (plan.resetShopDraft) shopDraft = null;
   render();
+  if (plan.message) flash(plan.message);
 }
 
 // ---------- scene ----------
@@ -804,11 +814,12 @@ bindClockPress();
   refresh();
   if (isOpenHour(now())) scene.seedCustomers(3);
   setInterval(() => {
+    if (document.hidden) return; // a background tab neither runs the clock nor saves; it catches up when shown
     const steps = runClock();
     if (toastUntil && Date.now() > toastUntil) hideToast();
     renderHud();
     if (steps) { renderTabs(); renderPanel(); renderOverlay(); updateScene(); save(); }
   }, 1000);
-  setInterval(save, 5000);
+  setInterval(() => { if (!document.hidden) save(); }, 5000);
   new ResizeObserver(() => { if (!collapsed) scene.setInset($('panel').offsetHeight + 70); }).observe($('panel'));
 })();

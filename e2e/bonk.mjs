@@ -9,7 +9,7 @@ const OUT = process.env.OUT || '/tmp/bonk-shots/';
 fs.mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 let fails = 0;
-const ONLY = (process.env.ONLY || '12345').split('');
+const ONLY = (process.env.ONLY || '123456').split('');
 const check = (name, ok, extra = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : '  ' + extra}`); if (!ok) fails++; };
 
 const live = [];
@@ -178,6 +178,36 @@ if (ONLY.includes('5')) try {
   check('5 the opened shop uses the typed name', nm === 'Dani Market!', nm);
   await ctx.close();
 } catch (e) { for (const c of live.splice(0)) await c.close().catch(() => {}); check('5 no crash', false, String(e.message).split('\n')[0]); }
+
+// ---- 6: a second tab (visible or hidden) must not wipe what the player is doing in the first ----
+
+for (const hidden of [false, true]) if (ONLY.includes('6')) try {
+  const tag = hidden ? '6 (tab B hidden)' : '6 (tab B visible)';
+  const ctx = await newCtx();
+  const A = await start(ctx); const aa = api(A);
+  await aa.click('[data-act="open"]'); await A.waitForTimeout(800);
+  const B = await ctx.newPage(); await B.goto(GAME_URL); await B.waitForTimeout(1500);
+  if (hidden) await B.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await A.bringToFront();
+  await aa.tab('Orders'); await aa.click('[data-act="ocat:all"]');
+  for (let i = 0; i < 3; i++) await aa.click('[data-act="qty:coffee:10"]');
+  const btn = () => A.locator('[data-act="order"]').first().innerText();
+  check(`${tag} basket filled`, /Pay/.test(await btn()), await btn());
+  // open the repeat order editor for coffee and keep it open
+  await aa.click('[data-act="soedit:coffee"]');
+  const editorOn = () => A.locator('[data-act="sosave"]').count();
+  check(`${tag} editor opened`, (await editorOn()) === 1);
+  await aa.click('[data-act="soq:5"]');
+  await A.waitForTimeout(15000);
+  check(`${tag} editor stays open 15 s`, (await editorOn()) === 1);
+  await aa.click('[data-act="soq:5"]'); // +5 still works after the wait
+  const v = await A.locator('.step .v').first().innerText();
+  check(`${tag} +5 pressed after the wait`, v.trim() === '20', v);
+  await aa.click('[data-act="soclose"]');
+  const after = await btn();
+  check(`${tag} basket stays 15 s`, /Pay/.test(after), after);
+  await ctx.close();
+} catch (e) { for (const c of live.splice(0)) await c.close().catch(() => {}); check('6 no crash', false, String(e.message).split('\n')[0]); }
 
 await browser.close();
 console.log(fails ? `\n${fails} check(s) FAILED` : '\nall checks passed');
