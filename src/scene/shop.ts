@@ -11,6 +11,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { MAX_SLOTS, PRODUCT_BY_ID } from '../sim/data';
+import { loadModel, makeKenneyPerson, setMoving, PropBatch, CHARACTERS, EMPLOYEE, type Person } from './models';
 
 // ---------- helpers ----------
 interface MatOpts { rough?: number; metal?: number; emissive?: number; emI?: number; opacity?: number }
@@ -175,7 +176,7 @@ export function makePerson(shirt: number, skin: number, hair: number, o: PersonO
 
 interface Slot { group: THREE.Group; w: number; h: number; tiers: number; depth: number; key: string; label: THREE.Mesh; pos: THREE.Vector3; front: THREE.Vector3 }
 interface Walker {
-  g: THREE.Group; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out'; target: THREE.Vector3; wait: number; speed: number; bob: number;
+  g: THREE.Group; p?: Person; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out'; target: THREE.Vector3; wait: number; speed: number; bob: number;
 }
 interface Wall { up: THREE.Group; low: THREE.Group; normal: THREE.Vector3; pos: THREE.Vector3 }
 
@@ -192,9 +193,10 @@ const LOOKS: { h: number; bg: number; sky: number; gnd: number; hemi: number; su
 ];
 
 // 18 shelf units in purchase order. The first 10 form the starting shop; the rest fill the floor as spots are bought.
-const wall = (x: number, z: number, w = 1.7) => ({ x, z, rot: 0, w, h: 2.1, tiers: 4, depth: 0.6 });
-const side = (z: number) => ({ x: -4.55, z, rot: Math.PI / 2, w: 1.7, h: 2.1, tiers: 4, depth: 0.6 });
-const isle = (x: number, z: number, w = 1.6) => ({ x, z, rot: 0, w, h: 1.35, tiers: 3, depth: 0.8 });
+const SX = 0.8; // the shop is 8.4 x 8.4: nearly square, so it fills the phone width
+const wall = (x: number, z: number, w = 1.7) => ({ x: x * SX, z, rot: 0, w: w * SX, h: 2.1, tiers: 4, depth: 0.6 });
+const side = (z: number) => ({ x: -3.82, z, rot: Math.PI / 2, w: 1.7, h: 2.1, tiers: 4, depth: 0.6 });
+const isle = (x: number, z: number, w = 1.6) => ({ x: x * SX, z, rot: 0, w: w * SX, h: 1.35, tiers: 3, depth: 0.8 });
 const SLOT_DEFS: { x: number; z: number; rot: number; w: number; h: number; tiers: number; depth: number }[] = [
   wall(-3.6, -3.55), wall(-1.8, -3.55), wall(0, -3.55), wall(1.8, -3.55), wall(3.6, -3.55),
   side(-1.9), isle(-2.7, -0.7), isle(-0.9, -0.7), isle(0.9, -0.7), side(-0.1),
@@ -203,8 +205,10 @@ const SLOT_DEFS: { x: number; z: number; rot: number; w: number; h: number; tier
 ];
 const MAX_PACKS = MAX_SLOTS * 11 * 4 + 64;
 const PACK_HUES = [0.0, 0.06, 0.12, 0.16, 0.33, 0.48, 0.58, 0.72, 0.9];
-const QUEUE = (k: number) => new THREE.Vector3(3.5 - k * 0.55, 0, -0.55);
-const PAY = new THREE.Vector3(3.2, 0, -0.9);
+const QUEUE = (k: number) => new THREE.Vector3(3.1 - k * 0.55, 0, -0.55);
+const PAY = new THREE.Vector3(2.7, 0, -0.9);
+const TIDY_STOPS = [new THREE.Vector3(1.2, 0, -0.6), new THREE.Vector3(-0.6, 0, -1.6), new THREE.Vector3(-2.5, 0, -0.6), new THREE.Vector3(-0.8, 0, 2.2), new THREE.Vector3(1.6, 0, 2.0)];
+const OWNER_HOME = new THREE.Vector3(2.5, 0, -2.75);
 
 export class ShopScene {
   readonly renderer: THREE.WebGLRenderer;
@@ -215,6 +219,9 @@ export class ShopScene {
   private walls: Wall[] = [];
   private walkers: Walker[] = [];
   private owner!: THREE.Group;
+  private ownerP?: Person;
+  private models = false;
+  private kenneyReady = false;
   private dirtGroup = new THREE.Group();
   private garbageGroup = new THREE.Group();
   private boxGroup = new THREE.Group();
@@ -284,6 +291,7 @@ export class ShopScene {
     this.controls.update();
 
     this.build();
+    void this.addModels();
     this.setShopName('Corner Shop');
     const q0 = this.quality; this.quality = -1; this.setQuality(q0); // applies renderer settings for the starting level
     this.applyLook(18);
@@ -303,7 +311,7 @@ export class ShopScene {
     this.camera.aspect = w / h;
     // The shop sits in the window between the HUD and the panel: zoom out when the panel is tall, and centre it in that window.
     const topH = Math.min(120, h * 0.14), vis = Math.max(120, h - this.inset - topH);
-    this.camera.zoom = Math.max(0.58, Math.min(0.95, vis / 300));
+    this.camera.zoom = Math.max(0.58, Math.min(0.88, vis / 300));
     this.camera.setViewOffset(w, h, 0, this.inset / 2 - topH / 2 + 8, w, h);
     this.camera.updateProjectionMatrix();
     this.composer?.setPixelRatio(this.renderer.getPixelRatio());
@@ -337,12 +345,12 @@ export class ShopScene {
     const sh = this.sun.shadow.camera as THREE.OrthographicCamera;
     sh.left = -10; sh.right = 10; sh.top = 10; sh.bottom = -10; sh.near = 1; sh.far = 45;
     sc.add(this.sun);
-    for (const [x, z, c] of [[-2.8, -1.5, 0xffd7a0], [2.8, -1.2, 0xffd7a0], [-2.5, 2.2, 0xffd7a0], [1.2, 2.5, 0xffd7a0]] as const) {
+    for (const [x, z, c] of [[-2.3, -1.5, 0xffd7a0], [2.3, -1.2, 0xffd7a0], [-2.0, 2.2, 0xffd7a0], [1.0, 2.5, 0xffd7a0]] as const) {
       const l = new THREE.PointLight(0xffc98a, 11, 8.5, 1.7); l.position.set(x, 2.7, z); sc.add(l); this.lights.push(l);
     }
     this.amberOutside = new THREE.PointLight(0xffa040, 6, 9, 1.8);
     this.amberOutside.position.set(-1, 1.2, 6.4); sc.add(this.amberOutside);
-    const fridgeLight = new THREE.PointLight(0x8fe8ff, 5, 4.5, 1.8); fridgeLight.position.set(-3.6, 1.4, 2.0); sc.add(fridgeLight);
+    const fridgeLight = new THREE.PointLight(0x8fe8ff, 5, 4.5, 1.8); fridgeLight.position.set(-2.9, 1.4, 2.1); sc.add(fridgeLight);
 
     const halo = glowTex();
     const addHalo = (x: number, y: number, z: number, s: number, op = 0.8) => {
@@ -358,12 +366,12 @@ export class ShopScene {
     const pavTex = tileTex('#34475a', '#3b4e62', '#26364a'); pavTex.repeat.set(7, 2.5);
     const pav = new THREE.Mesh(new THREE.BoxGeometry(18, 0.3, 5), new THREE.MeshStandardMaterial({ map: pavTex, roughness: 0.55, metalness: 0.05 }));
     pav.position.set(0, -0.2, 6.8); pav.receiveShadow = true; sc.add(pav);
-    const floorTex = tileTex('#f2dcb4', '#ead0a2', '#c9aa78'); floorTex.repeat.set(10, 8);
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.3, 8.4), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.2, metalness: 0.06 }));
+    const floorTex = tileTex('#f2dcb4', '#ead0a2', '#c9aa78'); floorTex.repeat.set(8, 8);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.3, 8.4), new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.2, metalness: 0.06 }));
     floor.position.set(0, -0.15, 0); floor.receiveShadow = true; sc.add(floor);
     // glossy floor: the shop mirrored faintly in the tiles (only at the best quality level)
     const rw = Math.round((this.host.clientWidth || 390) * 0.7), rh = Math.round((this.host.clientHeight || 844) * 0.7);
-    const refl = new Reflector(new THREE.PlaneGeometry(10.4, 8.4), { textureWidth: rw, textureHeight: rh, clipBias: 0.003, multisample: 0, color: 0xffffff, shader: GLOSS });
+    const refl = new Reflector(new THREE.PlaneGeometry(8.4, 8.4), { textureWidth: rw, textureHeight: rh, clipBias: 0.003, multisample: 0, color: 0xffffff, shader: GLOSS });
     refl.rotation.x = -Math.PI / 2; refl.position.set(0, 0.006, 0);
     (refl.material as THREE.ShaderMaterial).transparent = true; (refl.material as THREE.ShaderMaterial).depthWrite = false;
     refl.visible = this.quality <= 0; sc.add(refl); this.reflector = refl;
@@ -395,28 +403,16 @@ export class ShopScene {
       sh.scale.set(d.w + 0.5, 1, d.depth + 0.9); sh.position.set(0, 0.012, 0.2); sh.renderOrder = 1; g.add(sh);
     });
 
-    // ---- fridge on the right wall, glass doors with a cool glow
-    const fr = new THREE.Group(); fr.position.set(-4.55, 0, 2.6); fr.rotation.y = Math.PI / 2; sc.add(fr);
-    const FS = new Static();
-    FS.box(2.8, 2.2, 0.8, 0xdfe7ee, 0, 1.1, 0, 0, { rough: 0.4 });
-    FS.box(2.9, 0.3, 0.9, 0x1f7a78, 0, 2.32, 0.02, 0, { rough: 0.4 });
-    FS.box(2.9, 0.05, 0.05, 0xffd9a0, 0, 2.18, 0.46, 0, { emissive: 0xffc27a, emI: 1.4 });
-    for (let c = 0; c < 3; c++) FS.box(0.04, 1.9, 0.06, 0xaab4c0, -0.93 + c * 0.93, 1.1, 0.43, 0, { metal: 0.6, rough: 0.3 });
-    FS.box(2.7, 1.9, 0.04, 0x8fdcff, 0, 1.1, 0.4, 0, { emissive: 0x5fc8ff, emI: 0.7, rough: 0.15, opacity: 0.32 });
-    const pcols = [0xe94f37, 0x3fb06a, 0xf2d13c, 0x4aa8e0, 0xf0f0f0, 0xe8863a];
-    for (let r = 0; r < 4; r++) for (let c = 0; c < 11; c++) FS.box(0.15, 0.3, 0.14, pcols[(r * 3 + c) % pcols.length], -1.2 + c * 0.24, 0.45 + r * 0.45, 0.3);
-    FS.build(fr);
-    blobs.push({ w: 1.6, d: 3.4, x: -4.3, z: 2.6, ry: 0 });
-    addHalo(-4.2, 1.2, 2.6, 3.2, 0.35);
+    // ---- fridge bank on the left wall: real models are added in addModels(); the cool glow and its contact shadow live here
+    blobs.push({ w: 1.7, d: 3.0, x: -3.7, z: 2.1, ry: 0 });
+    addHalo(-3.5, 1.2, 2.1, 3.2, 0.4);
 
     // ---- counter with till and the owner as cashier (owner faces the shop and the camera)
-    const ct = new THREE.Group(); ct.position.set(3.2, 0, -1.9); sc.add(ct);
+    const ct = new THREE.Group(); ct.position.set(2.7, 0, -1.9); sc.add(ct);
     const CS = new Static();
-    CS.box(3.2, 1.0, 0.8, 0xf4f1ea, 0, 0.5, 0, 0, { rough: 0.45 });
-    CS.box(3.3, 0.08, 0.95, 0xc58f5c, 0, 1.04, 0.0, 0, { rough: 0.45 });
-    CS.box(3.0, 0.04, 0.04, 0xffb25c, 0, 0.12, 0.42, 0, { emissive: 0xffa040, emI: 1.6 });
-    CS.box(0.5, 0.12, 0.4, 0x23272f, -0.5, 1.14, 0.1);              // till body
-    CS.box(0.34, 0.02, 0.22, 0x6fe0c8, -0.5, 1.21, 0.06, 0, { emissive: 0x4fe0c0, emI: 1.0 }); // till screen
+    CS.box(2.8, 1.0, 0.8, 0xf4f1ea, 0, 0.5, 0, 0, { rough: 0.45 });
+    CS.box(2.9, 0.08, 0.95, 0xc58f5c, 0, 1.04, 0.0, 0, { rough: 0.45 });
+    CS.box(2.6, 0.04, 0.04, 0xffb25c, 0, 0.12, 0.42, 0, { emissive: 0xffa040, emI: 1.6 });
     CS.box(0.48, 0.3, 0.04, 0x23272f, -0.9, 1.3, -0.1);             // monitor
     CS.box(0.42, 0.24, 0.02, 0x3fa9c8, -0.9, 1.3, -0.07, 0, { emissive: 0x3fa9c8, emI: 0.8 });
     CS.box(0.22, 0.04, 0.16, 0xd8dce2, 0.45, 1.1, 0.15);            // card reader
@@ -424,29 +420,16 @@ export class ShopScene {
     CS.cyl(0.1, 0.08, 0.16, 0xffffff, 1.3, 1.16, -0.1);
     CS.sphere(0.16, 0x4aa56a, 1.3, 1.35, -0.1, 0.9);
     CS.build(ct);
-    blobs.push({ w: 3.8, d: 1.6, x: 3.2, z: -1.8, ry: 0 });
+    blobs.push({ w: 3.4, d: 1.6, x: 2.7, z: -1.8, ry: 0 });
     this.owner = makePerson(0xf2efe6, 0xd9a07a, 0x2a1c14, { apron: true, bun: true, bag: 'paper' });
-    this.owner.position.set(3.0, 0, -2.75);
+    this.owner.position.set(OWNER_HOME.x, 0, OWNER_HOME.z);
     sc.add(this.owner);
-    addHalo(3.2, 1.4, -1.9, 2.6, 0.3);
+    addHalo(2.7, 1.4, -1.9, 2.6, 0.3);
 
-    // ---- plants inside and outside, trees on the street
-    const plant = (x: number, z: number, s = 1) => {
-      const P = new Static();
-      P.cyl(0.26 * s, 0.2 * s, 0.4 * s, 0xf1efe9, x, 0.2 * s, z, { rough: 0.5 });
-      const greens = [0x3f9a5e, 0x57b36e, 0x2f7f4e];
-      for (let i = 0; i < 7; i++) {
-        const a = i * 0.9;
-        P.sphere(0.2 * s, greens[i % 3], x + Math.cos(a) * 0.17 * s, (0.65 + (i % 3) * 0.18) * s, z + Math.sin(a) * 0.17 * s, 1.5);
-      }
-      P.build(sc);
-      blobs.push({ w: 0.9 * s, d: 0.9 * s, x, z, ry: 0 });
-    };
-    plant(-4.5, 4.4, 0.8); plant(0, -2.1, 0.9); plant(4.5, 3.7);
-    plant(-4.1, 5.2, 1.5); plant(4.3, 5.3, 1.5);
+    // ---- trees on the street (potted plants are real models, see addModels)
     const T = new Static();
     // planters with hedges along the pavement + street lamps
-    for (const x of [-3.9, 3.9]) { T.box(2.4, 0.5, 0.7, 0xe8e6e0, x, 0.25, 5.0, 0, { rough: 0.5 }); T.box(2.3, 0.35, 0.6, 0x3a8a54, x, 0.65, 5.0, 0, { rough: 0.9 }); }
+    for (const x of [-3.6, 3.6]) { T.box(2.0, 0.5, 0.7, 0xe8e6e0, x, 0.25, 5.0, 0, { rough: 0.5 }); T.box(1.9, 0.35, 0.6, 0x3a8a54, x, 0.65, 5.0, 0, { rough: 0.9 }); }
     for (const [x, z] of [[7.2, 7.2], [-7.2, 7.2], [7.2, -1]] as const) {
       T.cyl(0.05, 0.07, 3.4, 0x252d44, x, 1.7, z); T.sphere(0.2, 0xfff1cf, x, 3.5, z, 1, { emissive: 0xffd58a, emI: 2.2 });
       addHalo(x, 3.5, z, 2.8, 0.9);
@@ -501,6 +484,53 @@ export class ShopScene {
     sc.add(this.dirtGroup, this.garbageGroup, this.boxGroup);
   }
 
+
+  private gl = new Map<string, Awaited<ReturnType<typeof loadModel>>>();
+  /** Fetch the CC0 models (once, lazily), bake the props into a few merged meshes, and swap the stand-in people for real ones. */
+  private async addModels() {
+    const names = ['freezers-standing', 'pottedPlant', 'cash-register', 'shopping-basket', 'shopping-cart', 'display-fruit', 'display-bread', 'shelf-boxes', 'shelf-bags', 'kitchenCoffeeMachine', 'bottle-return', EMPLOYEE, ...CHARACTERS];
+    const got = await Promise.all(names.map((n) => loadModel(n)));
+    names.forEach((n, i) => this.gl.set(n, got[i]));
+    const m = (n: string) => this.gl.get(n) ?? null;
+    const B = new PropBatch();
+    // fridge bank on the left wall (two glass-door units, fronts facing into the shop)
+    for (const z of [1.45, 2.8]) B.add(m('freezers-standing'), -3.55, 0, z, Math.PI / 2, [1.35, 2.0, 1.35]);
+    // plants: two big ones by the entrance outside, one in the shop
+    B.add(m('pottedPlant'), -3.7 - 0.1, 0, 5.4, 0, 2.6); B.add(m('pottedPlant'), 3.45 - 0.1, 0, 5.4, 0, 2.6);
+    B.add(m('pottedPlant'), -0.1, 0, -2.1, 0, 1.6); B.add(m('pottedPlant'), 3.3, 0, -3.4, 0, 1.7);
+    // checkout: real cash register and a stack of baskets
+    B.add(m('cash-register'), 2.05, 1.08, -1.86, Math.PI, 1.0);
+    for (let i = 0; i < 3; i++) B.add(m('shopping-basket'), 3.5, 1.08 + i * 0.15, -1.9, 0.3 * i, 1.0);
+    B.add(m('kitchenCoffeeMachine'), -3.9, 1.0, -3.55, Math.PI / 2, 1.6);
+    // street front: fruit and bread stands, trolleys, bottle return
+    B.add(m('display-fruit'), -1.95, 0, 5.75, 0, 2.3); B.add(m('display-fruit'), 1.95, 0, 5.75, 0.5, 2.3);
+    B.add(m('shopping-cart'), -0.2, 0, 6.2, -0.4, 2.2); B.add(m('shopping-cart'), 0.4, 0, 6.35, -0.2, 2.2);
+    B.add(m('bottle-return'), 4.6, 0, 3.4, -Math.PI / 2, 1.5);
+    // overflow stock on top of the back-wall shelves
+    [-2.88, -1.44, 0, 1.44, 2.88].forEach((x, i) => B.add(m(i % 2 ? 'shelf-bags' : 'shelf-boxes'), x, 2.1, -3.62, 0, [1.65, 0.8, 1.2]));
+    B.build(this.scene);
+    // the cool glow in the glass doors
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.7), new THREE.MeshBasicMaterial({ color: 0x8fe0ff, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    glass.position.set(-3.0, 1.0, 2.1); glass.rotation.y = Math.PI / 2; this.scene.add(glass);
+    // people
+    const emp = m(EMPLOYEE);
+    if (emp) {
+      const p = makeKenneyPerson(emp, 1.55);
+      p.g.position.copy(this.owner.position); p.g.rotation.copy(this.owner.rotation);
+      this.scene.remove(this.owner); this.owner = p.g; this.ownerP = p; this.scene.add(p.g);
+    }
+    this.kenneyReady = CHARACTERS.every((n) => m(n));
+    if (this.kenneyReady) for (const w of this.walkers) if (!w.p) this.swapWalker(w);
+    this.models = true;
+  }
+  private swapWalker(w: Walker) {
+    const gl = this.gl.get(CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)]);
+    if (!gl) return;
+    const p = makeKenneyPerson(gl, 1.4 + Math.random() * 0.2);
+    p.g.position.copy(w.g.position); p.g.rotation.copy(w.g.rotation);
+    this.scene.remove(w.g); w.g = p.g; w.p = p; this.scene.add(p.g);
+  }
+
   /** Coffee corner, hanging plants, signs, light pools, neighbouring buildings. */
   private decorate(addHalo: (x: number, y: number, z: number, s: number, op?: number) => void, blobs: { w: number; d: number; x: number; z: number; ry: number }[]) {
     const sc = this.scene;
@@ -508,12 +538,12 @@ export class ShopScene {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), new THREE.MeshBasicMaterial({ map: glowTex(), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: op, toneMapped: false }));
       m.rotation.x = -Math.PI / 2; m.position.set(x, 0.03, z); m.renderOrder = 2; sc.add(m); m.userData.base = op; this.halos.push(m as unknown as THREE.Sprite);
     };
-    for (const [x, z] of [[-2.6, -1.4], [2.4, -1.1], [-2.4, 2.4], [1.4, 2.6]] as const) pool(x, z, 4.6, 3.8, 0.2);
-    pool(3.2, -0.8, 3.8, 2.2, 0.2);
+    for (const [x, z] of [[-2.1, -1.4], [2.0, -1.1], [-1.9, 2.4], [1.2, 2.6]] as const) pool(x, z, 4.6, 3.8, 0.2);
+    pool(2.7, -0.8, 3.4, 2.2, 0.2);
 
     // ---- coffee corner on the left wall, back end: counter, two machines, grinder, cups, lit cup sign
     const C = new Static();
-    const cx = -4.73, cz = -3.42;
+    const cx = -3.9, cz = -3.2;
     C.box(0.5, 0.95, 1.15, 0xf2eee6, cx, 0.475, cz, 0, { rough: 0.4 });
     C.box(0.56, 0.06, 1.2, 0x9a6a40, cx, 0.98, cz, 0, { rough: 0.4 });
     C.box(0.5, 0.03, 1.15, 0xffb25c, cx, 0.1, cz + 0.02, 0, { emissive: 0xffa040, emI: 1.6 });
@@ -535,13 +565,13 @@ export class ShopScene {
       c.lineWidth = 5; for (const x of [46, 62, 78]) { c.beginPath(); c.moveTo(x, 50); c.quadraticCurveTo(x - 8, 40, x, 32); c.quadraticCurveTo(x + 8, 24, x, 16); c.stroke(); }
     });
     const cup = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), new THREE.MeshBasicMaterial({ map: cupTex, toneMapped: false }));
-    cup.position.set(-4.96, 2.05, cz); cup.rotation.y = Math.PI / 2; sc.add(cup);
-    addHalo(-4.8, 2.05, cz, 1.8, 0.45);
-    const coffeeLight = new THREE.PointLight(0xffb870, 4, 4, 1.8); coffeeLight.position.set(-4.3, 1.9, cz); sc.add(coffeeLight);
+    cup.position.set(-4.08, 2.05, cz); cup.rotation.y = Math.PI / 2; sc.add(cup);
+    addHalo(-4.0, 2.05, cz, 1.8, 0.45);
+    const coffeeLight = new THREE.PointLight(0xffb870, 4, 4, 1.8); coffeeLight.position.set(-3.5, 1.9, cz); sc.add(coffeeLight);
 
     // ---- hanging plants on the back and left walls
     const H = new Static();
-    for (const [x, z, rot] of [[-2.7, -3.78, 0], [0.9, -3.78, 0], [3.0, -3.78, 0], [-4.78, -0.6, 1], [-4.78, 1.1, 1]] as const) {
+    for (const [x, z, rot] of [[-2.2, -3.78, 0], [0.7, -3.78, 0], [2.4, -3.78, 0], [-4.05, -0.6, 1], [-4.05, 1.0, 1]] as const) {
       const hx = x, hz = z;
       if (rot) H.box(0.3, 0.04, 0.04, 0x252d44, hx - 0.1, 2.88, hz); else H.box(0.04, 0.04, 0.3, 0x252d44, hx, 2.88, hz - 0.1);
       H.cyl(0.012, 0.012, 0.3, 0x252d44, hx, 2.74, hz);
@@ -563,8 +593,8 @@ export class ShopScene {
       c.fillStyle = '#fff'; c.font = '800 34px -apple-system, Helvetica, Arial, sans-serif'; c.textBaseline = 'middle'; c.fillText('Checkout', 80, 34);
     });
     const co = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.42), new THREE.MeshBasicMaterial({ map: coTex, toneMapped: false }));
-    co.position.set(3.1, 2.62, -3.97); sc.add(co);
-    addHalo(3.1, 2.62, -3.8, 2.2, 0.3);
+    co.position.set(2.6, 2.62, -3.97); sc.add(co);
+    addHalo(2.6, 2.62, -3.8, 2.2, 0.3);
 
     // ---- neighbouring buildings with lit windows (the street at dusk)
     const winTex = canvasTex(128, 256, (c) => {
@@ -581,10 +611,10 @@ export class ShopScene {
 
   private buildWalls(addHalo: (x: number, y: number, z: number, s: number, op?: number) => void) {
     const defs = [
-      { kind: 'back', len: 10.4, x: 0, z: -4.15, n: [0, -1] },
-      { kind: 'left', len: 8.4, x: -5.15, z: 0, n: [-1, 0] },
-      { kind: 'right', len: 8.4, x: 5.15, z: 0, n: [1, 0] },
-      { kind: 'front', len: 10.4, x: 0, z: 4.15, n: [0, 1] },
+      { kind: 'back', len: 8.4, x: 0, z: -4.15, n: [0, -1] },
+      { kind: 'left', len: 8.4, x: -4.2, z: 0, n: [-1, 0] },
+      { kind: 'right', len: 8.4, x: 4.2, z: 0, n: [1, 0] },
+      { kind: 'front', len: 8.4, x: 0, z: 4.15, n: [0, 1] },
     ];
     const WALL = 0xc9ad88;
     for (const d of defs) {
@@ -594,7 +624,7 @@ export class ShopScene {
       const front = d.kind === 'front';
       // ---- full-height version
       const U = new Static();
-      if (front) { U.box(4.2, 3, 0.3, WALL, -3.1, 1.5, 0); U.box(4.2, 3, 0.3, WALL, 3.1, 1.5, 0); }
+      if (front) { U.box(3.1, 3, 0.3, WALL, -2.65, 1.5, 0); U.box(3.1, 3, 0.3, WALL, 2.65, 1.5, 0); }
       else U.box(L, 3, 0.3, WALL, 0, 1.5, 0);
       U.box(L, 0.18, 0.34, 0xc9c6bf, 0, 0.09, 0);
       U.box(L - 0.2, 0.06, 0.05, 0xffc27a, 0, 2.82, -0.17, 0, { emissive: 0xffb25c, emI: 1.6 });
@@ -604,16 +634,16 @@ export class ShopScene {
       if (front) {
         // facade: stone plinth, shop windows with mullions and a warm interior veil, a dark sign band, neon trim top and bottom
         for (const sx of [-1, 1]) {
-          const cx = sx * 3.1;
-          Lo.box(4.2, 0.32, 0.3, 0x3d4358, cx, 0.16, 0, 0, { rough: 0.5 });
-          Lo.box(4.2, 0.92, 0.04, 0xcfe9ff, cx, 0.78, 0.02, 0, { opacity: 0.16, rough: 0.05 });
+          const cx = sx * 2.65;
+          Lo.box(3.1, 0.32, 0.3, 0x3d4358, cx, 0.16, 0, 0, { rough: 0.5 });
+          Lo.box(3.1, 0.92, 0.04, 0xcfe9ff, cx, 0.78, 0.02, 0, { opacity: 0.16, rough: 0.05 });
           Lo.box(4.1, 0.9, 0.03, 0xffd9a0, cx, 0.78, -0.02, 0, { opacity: 0.3, emissive: 0xffc27a, emI: 0.9, rough: 0.2 });
-          for (let i = 0; i <= 4; i++) Lo.box(0.07, 0.95, 0.1, 0x1d2236, cx - 2.1 + i * 1.05, 0.78, 0.02, 0, { metal: 0.4, rough: 0.4 });
-          Lo.box(4.2, 0.07, 0.12, 0x1d2236, cx, 0.3, 0.02); Lo.box(4.2, 0.07, 0.12, 0x1d2236, cx, 1.25, 0.02);
-          Lo.box(4.2, 0.88, 0.3, 0x464c60, cx, 1.68, 0, 0, { rough: 0.45 });                                     // sign band
-          Lo.box(4.2, 0.06, 0.36, 0xffa040, cx, 1.24, 0.04, 0, { emissive: 0xffa040, emI: 1.9 });                // neon under the band
-          Lo.box(4.2, 0.06, 0.36, 0xffa040, cx, 2.12, 0.04, 0, { emissive: 0xffa040, emI: 1.9 });                // neon on top
-          Lo.box(0.06, 0.88, 0.36, 0xffa040, sx * 1.0, 1.68, 0.04, 0, { emissive: 0xffa040, emI: 2.2 });
+          for (let i = 0; i <= 3; i++) Lo.box(0.07, 0.95, 0.1, 0x1d2236, cx - 1.55 + i * 1.033, 0.78, 0.02, 0, { metal: 0.4, rough: 0.4 });
+          Lo.box(3.1, 0.07, 0.12, 0x1d2236, cx, 0.3, 0.02); Lo.box(3.1, 0.07, 0.12, 0x1d2236, cx, 1.25, 0.02);
+          Lo.box(3.1, 0.88, 0.3, 0x464c60, cx, 1.68, 0, 0, { rough: 0.45 });                                     // sign band
+          Lo.box(3.1, 0.06, 0.36, 0xffa040, cx, 1.24, 0.04, 0, { emissive: 0xffa040, emI: 1.9 });                // neon under the band
+          Lo.box(3.1, 0.06, 0.36, 0xffa040, cx, 2.12, 0.04, 0, { emissive: 0xffa040, emI: 1.9 });                // neon on top
+          Lo.box(0.06, 0.88, 0.36, 0xffa040, sx * 1.1, 1.68, 0.04, 0, { emissive: 0xffa040, emI: 2.2 });
         }
       } else if (d.kind === 'right') {
         Lo.box(L, 0.45, 0.3, 0xe4e2dc, 0, 0.225, 0);
@@ -629,20 +659,20 @@ export class ShopScene {
       Lo.build(low);
       this.walls.push({ up, low, normal: new THREE.Vector3(d.n[0], 0, d.n[1]), pos: new THREE.Vector3(d.x, 0, d.z) });
       // halos along the lit strips
-      if (front) for (let i = -4; i <= 4; i += 2) { if (Math.abs(i) > 0.5) addHalo(i * 1.05, 1.3, 4.35, 1.3, 0.22); }
-      if (d.kind === 'right') for (let i = -3; i <= 3; i += 2) addHalo(5.2, 1.55, i * 1.2, 1.3, 0.2);
-      if (d.kind === 'back') for (let i = -4; i <= 4; i += 2) addHalo(i, 2.75, -3.9, 1.6, 0.35);
+      if (front) for (let i = -3; i <= 3; i += 2) { if (Math.abs(i) > 0.5) addHalo(i * 1.0, 1.3, 4.35, 1.3, 0.22); }
+      if (d.kind === 'right') for (let i = -3; i <= 3; i += 2) addHalo(4.25, 1.55, i * 1.2, 1.3, 0.2);
+      if (d.kind === 'back') for (let i = -3; i <= 3; i += 2) addHalo(i, 2.75, -3.9, 1.6, 0.35);
     }
     // ---- shop sign on the front facade (the player's own shop name)
     this.signTex = canvasTex(512, 128, () => {});
     const signMat = new THREE.MeshBasicMaterial({ map: this.signTex, toneMapped: false, transparent: true });
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 0.85), signMat);
-    sign.position.set(-3.1, 1.68, 0.2);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 0.85), signMat);
+    sign.position.set(-2.65, 1.68, 0.2);
     // the sign lives on the cut-away front wall (index 3)
     this.walls[3].low.add(sign);
     this.walls[3].up.add(sign.clone());
-    this.walls[3].up.children[this.walls[3].up.children.length - 1].position.set(-3.1, 2.2, 0.2);
-    addHalo(-3.1, 1.7, 4.6, 4.4, 0.16);
+    this.walls[3].up.children[this.walls[3].up.children.length - 1].position.set(-2.65, 2.2, 0.2);
+    addHalo(-2.65, 1.7, 4.6, 3.6, 0.16);
   }
 
   setShopName(name: string) {
@@ -755,7 +785,7 @@ export class ShopScene {
     if (opts.boxes !== this.cache.boxes) {
       this.cache.boxes = opts.boxes; this.boxGroup.clear();
       const S = new Static();
-      for (let i = 0; i < Math.min(8, opts.boxes); i++) S.box(0.6, 0.45, 0.5, 0xc59a63, 2.5 + (i % 3) * 0.7, 0.22 + Math.floor(i / 3) * 0.46, 3.95 - Math.floor(i / 3) * 0.05);
+      for (let i = 0; i < Math.min(8, opts.boxes); i++) S.box(0.6, 0.45, 0.5, 0xc59a63, 2.0 + (i % 3) * 0.7, 0.22 + Math.floor(i / 3) * 0.46, 3.95 - Math.floor(i / 3) * 0.05);
       S.build(this.boxGroup);
     }
     this.applyLook(opts.hour);
@@ -812,6 +842,7 @@ export class ShopScene {
     const w: Walker = { g, stage: 'in', target: new THREE.Vector3(), wait: 0, speed: 1.3 + r() * 0.5, bob: r() * 6 };
     if (queue) { w.stage = 'queue'; w.target.copy(QUEUE(this.queueLen())); } else this.pickShelf(w);
     this.walkers.push(w);
+    if (this.kenneyReady) this.swapWalker(w);
   }
   private queueLen() { return this.walkers.filter((w) => w.stage === 'queue' || w.stage === 'pay').length; }
   private pickShelf(w: Walker) {
@@ -850,11 +881,12 @@ export class ShopScene {
       const to = w.target.clone().sub(pos); to.y = 0;
       const dist = to.length();
       w.bob += dt * 9;
+      if (w.p) { setMoving(w.p, dist > 0.08); w.p.mixer.update(dt); }
       if (dist > 0.08) {
         to.normalize();
         pos.addScaledVector(to, Math.min(dist, w.speed * dt));
         w.g.rotation.y = Math.atan2(to.x, to.z);
-        w.g.position.y = Math.abs(Math.sin(w.bob)) * 0.04;
+        if (!w.p) w.g.position.y = Math.abs(Math.sin(w.bob)) * 0.04;
       } else {
         w.wait += dt;
         if (w.stage === 'in' && w.wait > 2.5) { w.wait = 0; w.stage = 'queue'; w.target.copy(QUEUE(this.queueLen())); }
@@ -869,8 +901,20 @@ export class ShopScene {
   }
 
   private tidy = { i: 0, wait: 0 };
+  private tidyStop() { return TIDY_STOPS[this.tidy.i % TIDY_STOPS.length]; }
   private stepOwner(dt: number, now: number) {
-    const home = new THREE.Vector3(3.0, 0, -2.75);
+    const op = this.ownerP;
+    if (op) {
+      const target = this.live.open ? OWNER_HOME : this.tidyStop();
+      const to = target.clone().sub(this.owner.position); to.y = 0;
+      const d = to.length();
+      setMoving(op, d > 0.08); op.mixer.update(dt);
+      if (d > 0.08) { to.normalize(); this.owner.position.addScaledVector(to, (this.live.open ? 1.4 : 0.9) * dt); this.owner.rotation.y = Math.atan2(to.x, to.z); }
+      else if (this.live.open) this.owner.rotation.y = 0;
+      else { this.tidy.wait += dt; this.owner.rotation.y += Math.sin(now / 120) * 0.04; if (this.tidy.wait > 2.5) { this.tidy.wait = 0; this.tidy.i++; } }
+      return;
+    }
+    const home = OWNER_HOME;
     if (this.live.open) {
       const to = home.clone().sub(this.owner.position); to.y = 0;
       if (to.length() > 0.05) { to.normalize(); this.owner.position.addScaledVector(to, 1.4 * dt); this.owner.rotation.y = Math.atan2(to.x, to.z); }
@@ -878,7 +922,7 @@ export class ShopScene {
       return;
     }
     // closed: the owner tidies up the shop floor
-    const stops = [new THREE.Vector3(1.4, 0, -0.6), new THREE.Vector3(-0.6, 0, -1.6), new THREE.Vector3(-3.0, 0, -0.6), new THREE.Vector3(-0.8, 0, 2.2), new THREE.Vector3(1.8, 0, 2.0)];
+    const stops = TIDY_STOPS;
     const t = stops[this.tidy.i % stops.length];
     const to = t.clone().sub(this.owner.position); to.y = 0;
     if (to.length() > 0.08) { to.normalize(); this.owner.position.addScaledVector(to, 0.9 * dt); this.owner.rotation.y = Math.atan2(to.x, to.z); this.owner.position.y = Math.abs(Math.sin(now / 160)) * 0.03; }

@@ -141,8 +141,9 @@ function renderHud() {
   const hud = $('hud');
   hud.innerHTML = `
     <div class="pill" id="p-cash">${COIN}<span class="big ${state.cash < 0 ? 'neg' : ''}">${money(state.cash, 0)}</span></div>
-    <div class="pill" id="p-energy" aria-label="Energy">${BOLT}<div class="bar"><i style="width:${(state.energy / ENERGY_MAX) * 100}%"></i></div><b>${e}/${ENERGY_MAX}</b></div>
-    <div class="chips"><div class="chip" id="p-clock" aria-label="Shop clock. Press and hold for skip ahead."><span class="dot ${open ? 'on' : ''}"></span>${dayName(t)} ${hhmm(t)} · ${open ? 'Open' : 'Closed'}</div><div class="chip">Reputation ${Math.round(state.rep)}</div></div>
+    <div class="pill" id="p-energy" aria-label="Energy ${e} of ${ENERGY_MAX}"><div class="eg"><div class="er">${BOLT}<b>${e}/${ENERGY_MAX}</b></div><div class="bar"><i style="width:${(state.energy / ENERGY_MAX) * 100}%"></i></div></div></div>
+    <div class="chip" id="p-clock" aria-label="Shop clock, ${open ? 'open' : 'closed'}. Press and hold for skip ahead."><span class="dot ${open ? 'on' : ''}"></span><span class="ct"><b>${dayName(t).slice(0, 3)} ${hhmm(t)}</b><small>${open ? 'Open' : 'Closed'}</small></span></div>
+    <div class="chip rep" aria-label="Reputation ${Math.round(state.rep)}">${STAR}<b>${Math.round(state.rep)}</b></div>
     ${od !== null ? `<div class="banner red">Overdraft: ${od} day${od === 1 ? '' : 's'} left to get back above $0.</div>` : ''}`;
 }
 
@@ -287,7 +288,7 @@ function shopPanel(): string {
   const hint = nextHint(state, t);
   if (open && state.questions.length) h += questionCard();
   else h += hintCard();
-  h += `<div class="kv"><span>${open ? `Open until ${CLOSE_HOUR}:00` : `Closed. Opens ${String(OPEN_HOUR).padStart(2, '0')}:00`}</span><b>${tot.sales > 0 ? 'Today ' + money(tot.sales) : 'No sales yet today'}</b></div>`;
+  if (!(open && state.questions.length)) h += `<div class="kv"><span>${open ? `Open until ${CLOSE_HOUR}:00` : `Closed. Opens ${String(OPEN_HOUR).padStart(2, '0')}:00`}</span><b>${tot.sales > 0 ? 'Today ' + money(tot.sales) : 'No sales yet today'}</b></div>`;
   if (open && hint.id !== 'serve') {
     const n = rushSize(state, t);
     h += canServe(state, t)

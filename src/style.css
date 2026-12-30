@@ -368,3 +368,33 @@ body { letter-spacing: .1px; }
 
 .ans { min-height: 52px; margin-top: 7px; } .ans .aico { width: 40px; height: 40px; }
 .receipt .btn.primary { box-shadow: 0 -16px 14px -4px var(--paper), 0 6px 18px rgba(220,130,20,.35), inset 0 1px 0 rgba(255,255,255,.45); }
+
+/* ===== design pass 4: one pills row, calmer question card ===== */
+#hud { flex-wrap: nowrap; gap: 6px; left: 8px; right: 8px; align-items: center; }
+#hud .pill { min-width: 0; min-height: 50px; padding: 6px 12px 6px 8px; gap: 7px; }
+#p-cash { flex: 0 0 auto; min-width: 0; }
+#p-cash .big { font-size: 19px; }
+#p-cash .ico.coin { width: 28px; height: 28px; }
+#p-energy { flex: 1 1 0; min-width: 0; gap: 6px; padding-right: 10px; }
+#p-energy .ico { width: 22px; height: 22px; }
+#p-energy b { font-size: 14px; }
+#p-energy .bar { min-width: 22px; height: 12px; }
+#hud .chip { flex: 0 0 auto; min-height: 50px; padding: 0 12px; gap: 7px; }
+#hud .chip .ct { display: flex; flex-direction: column; line-height: 1.12; }
+#hud .chip .ct b { font-size: 14px; font-weight: 800; } #hud .chip .ct small { font-size: 13px; font-weight: 600; color: #9fb4c2; }
+#hud .chip.rep { padding: 0 12px 0 9px; gap: 5px; } #hud .chip.rep .ico { width: 20px; height: 20px; color: #f6c453; filter: drop-shadow(0 0 6px rgba(246,196,83,.6)); }
+#hud .chip.rep b { font-size: 16px; font-weight: 800; }
+.ans.a2 { min-height: 48px; margin-top: 6px; font-size: 14px; font-weight: 600; padding: 4px 10px 4px 8px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.18); box-shadow: none; color: #cfdbe4; }
+.ans.a2 .aico { width: 32px; height: 32px; border-radius: 10px; } .ans.a2 .aico .ico { width: 18px; height: 18px; }
+
+#p-energy { flex: 0 0 auto; padding: 5px 12px 5px 8px; }
+#p-energy .eg { display: flex; flex-direction: column; gap: 4px; min-width: 66px; }
+#p-energy .er { display: flex; align-items: center; gap: 4px; } #p-energy .er b { font-size: 15px; }
+#p-energy .bar { width: 100%; height: 8px; min-width: 0; flex: none; }
+#hud .chip { padding: 0 10px; gap: 6px; } #hud .chip.rep { padding: 0 11px 0 8px; }
+#hud { left: 6px; right: 6px; gap: 5px; }
+#hud .pill { padding: 5px 9px 5px 6px; gap: 5px; }
+#p-cash .big { font-size: 18px; } #p-cash .ico.coin { width: 26px; height: 26px; }
+#p-energy { padding: 5px 9px 5px 6px; } #p-energy .eg { min-width: 58px; }
+#hud .chip { padding: 0 8px; gap: 5px; } #hud .chip.rep { padding: 0 9px 0 6px; gap: 4px; }
+#hud .chip.rep b { font-size: 15px; }
