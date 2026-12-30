@@ -532,6 +532,18 @@ export function standingCostPerRun(pid: string, qty: number): number { return ro
 
 export function findStanding(s: GameState, pid: string): StandingOrder | undefined { return (s.standing ?? []).find((o) => o.pid === pid); }
 
+/** The order as the player should see it: a cancel that starts at the next run already counts as gone. */
+export function liveStanding(s: GameState, pid: string, now: number): StandingOrder | undefined {
+  const so = findStanding(s, pid);
+  return so && !standingAt(so, nextRunAfter(now)).cancelled ? so : undefined;
+}
+
+/** What the editor starts from: the order's settings at the next run (paused stays paused), or defaults for a new one. */
+export function standingDraft(so: StandingOrder | undefined, now: number): StandingFields {
+  const eff = so ? standingAt(so, nextRunAfter(now)) : null;
+  return { qty: eff?.qty ?? 10, days: eff ? [...eff.days] : [...EVERY_DAY], paused: eff && !eff.cancelled ? eff.paused : false };
+}
+
 /** Set up or change the standing order for a product. Changes start at the next 06:00 run, never mid-run. */
 export function setStanding(s: GameState, now: number, pid: string, patch: Partial<StandingFields>): ActionResult {
   if (!PRODUCT_BY_ID[pid]) return fail('Unknown product.');

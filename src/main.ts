@@ -1,10 +1,11 @@
 import './style.css';
+import { nextRev, saveAction } from './sim/savesync';
 import { ShopScene } from './scene/shop';
 import {
   CATEGORIES, CLOSE_HOUR, ENERGY_MAX, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, SUPPLIER,
 } from './sim/data';
 import {
-  advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame,
+  advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, liveStanding, standingDraft, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame,
   nextBills, okStock, openingCrowd, orderQuote, overdraftDaysLeft, placeOrder, regenEnergy, rushSize, serveRush,
   setPlanSlot, setPrice, stockValue, takeOutGarbage, unpackOrder,
 } from './sim/engine';
@@ -23,6 +24,9 @@ import { arrivalPhrase, clampChoice, dayLabel, defaultChoice, describeJump, hour
 const SAVE_KEY = 'supermarket-game:save:v1';
 type Tab = 'shop' | 'shelves' | 'orders' | 'stock' | 'money';
 
+const REV_KEY = SAVE_KEY + ':rev';
+let myRev = 0; // the save number this tab last loaded or wrote
+const storedRev = () => { try { return Number(localStorage.getItem(REV_KEY)) || 0; } catch { return 0; } };
 let state: GameState = load();
 let tab: Tab = 'shop';
 let collapsed = false;
@@ -39,15 +43,20 @@ let shelfCat = 'fresh';
 let orderCat = 'fresh';
 let buyConfirm = false;
 let soEdit: string | null = null;
-let soDraft: { pid: string; qty: number; days: number[] } | null = null;
+let soDraft: { pid: string; qty: number; days: number[]; paused: boolean } | null = null;
 let popSlot: number | null = null;
 let popOrder: number | null = null;
 let shownTab: string | null = null;
+let shopDraft: string | null = null; // what is typed in the shop name box, kept across re-renders
+let pickedAt = 0; // when a shelf picker opened: a product tapped within a blink of that is a stray tap
+let boughtAt = 0; // when a shelf spot was bought: repeated taps right after are ignored
+const escAttr = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 const $ = (id: string) => document.getElementById(id)!;
 const now = () => Date.now() + state.skipMs;
 
 function load(): GameState {
+  myRev = storedRev();
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
@@ -57,8 +66,23 @@ function load(): GameState {
   } catch { /* fall through */ }
   return fresh();
 }
-function fresh(): GameState { return newGame((Math.random() * 2 ** 31) | 0, Date.now()); }
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch { /* storage full or blocked */ } }
+function fresh(): GameState { myRev = storedRev(); return newGame((Math.random() * 2 ** 31) | 0, Date.now()); }
+// A tab that is not the newest must never overwrite a newer save: it loads that one instead.
+function save() {
+  try {
+    const stored = storedRev();
+    if (saveAction(myRev, stored) === 'adopt') { adoptNewerSave(); return; }
+    myRev = nextRev(myRev, stored);
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    localStorage.setItem(REV_KEY, String(myRev));
+  } catch { /* storage full or blocked */ }
+}
+function adoptNewerSave() {
+  state = load();
+  draft = {}; overlay = 'none'; pendingReport = null; skipOpen = false; shopDraft = null; resetViews();
+  lastTick = Date.now();
+  render();
+}
 
 // ---------- scene ----------
 const scene = new ShopScene($('scene'));
@@ -159,8 +183,11 @@ function renderPanel() {
   const view = tab + (tab === 'shelves' && selSlot !== null ? ':pick' : '');
   const fresh = shownTab !== view;
   const keepScroll = fresh ? 0 : p.scrollTop;
+  const typing = document.activeElement?.id === 'shopname' ? (document.activeElement as HTMLInputElement) : null;
+  const caret = typing ? [typing.selectionStart, typing.selectionEnd] as const : null;
   p.innerHTML = tab === 'shop' ? shopPanel() : tab === 'shelves' ? shelvesPanel() : tab === 'orders' ? ordersPanel() : tab === 'stock' ? stockPanel() : moneyPanel();
   p.scrollTop = keepScroll;
+  if (caret) { const inp = document.getElementById('shopname') as HTMLInputElement | null; if (inp) { inp.focus({ preventScroll: true }); inp.setSelectionRange(caret[0], caret[1]); } }
   if (fresh) { shownTab = view; p.classList.remove('enter'); void p.offsetWidth; p.classList.add('enter'); }
   requestAnimationFrame(() => scene.setInset(p.offsetHeight + 70));
 }
@@ -182,8 +209,8 @@ function expBadge(pid: string): string {
   return b ? `<span class="exp ${b.days === 0 ? 'now' : ''}">${HOURGLASS} ${b.text}</span>` : '';
 }
 const repeatChip = (pid: string) => {
-  const so = findStanding(state, pid);
-  return so && !standingAt(so, nextRunAfter(now())).cancelled ? `<span class="chip2 rep">${REPEAT} Repeats · ${standingAt(so, nextRunAfter(now())).qty}</span>` : '';
+  const so = liveStanding(state, pid, now());
+  return so ? `<span class="chip2 rep">${REPEAT} Repeats · ${standingAt(so, nextRunAfter(now())).qty}</span>` : '';
 };
 
 function hintCard(): string {
@@ -234,7 +261,7 @@ function shopPanel(): string {
   if (!state.opened) {
     h += `<div class="qtop">${ownerPortrait}<div class="qbody"><div class="qwho">${PERSON} You, the owner and cashier</div><div class="bubble">About 10 customers are waiting outside for the opening. Serve them yourself: it costs 2 energy.</div></div></div>
       <label class="muted" for="shopname">Name your shop (shown on the sign)</label>
-      <input id="shopname" maxlength="18" value="${(state.shopName ?? '').replace(/"/g, '')}" placeholder="Corner Shop" autocomplete="off">
+      <input id="shopname" maxlength="18" value="${escAttr(shopDraft ?? state.shopName ?? '')}" placeholder="Corner Shop" autocomplete="off">
       <button class="btn primary" data-act="open">Open the doors</button>`;
     return h;
   }
@@ -278,7 +305,7 @@ function catChips(active: string, act: string, counts: Record<string, number> = 
 function spotTile(i: number): string {
   const pid = state.plan[i];
   const changed = state.plan[i] !== state.shelves[i];
-  const rep = pid && findStanding(state, pid) ? `<span class="rbadge" aria-label="Repeat order set">${REPEAT}</span>` : '';
+  const rep = pid && liveStanding(state, pid, now()) ? `<span class="rbadge" aria-label="Repeat order set">${REPEAT}</span>` : '';
   const inner = pid
     ? `${productIcon(pid)}<span class="nm">${PRODUCT_BY_ID[pid].name}</span>`
     : `<span class="plus">${PLUS}</span><span class="nm">Empty</span>`;
@@ -304,15 +331,13 @@ function spotsPanel(): string {
   const empties = state.plan.filter((x) => !x).length;
   const changed = state.plan.some((x, i) => x !== state.shelves[i]);
   let h = head('Your shelves', changed ? 'Changes start at 07:00. Prices change at once.' : 'This is what sells from 07:00 tomorrow.');
-  if (buyConfirm) {
-    const cost = nextSpotCost(state)!;
-    h += `<div class="card confirm"><b>Add shelf spot ${n + 1} for ${money(cost, 0)}?</b><div class="sub">It starts working tomorrow at 07:00. You have ${money(state.cash, 0)}.</div>
-      <div class="two"><button class="btn primary" data-act="buyspot">Buy for ${money(cost, 0)}</button><button class="btn ghost" data-act="buycancel">Not now</button></div></div>`;
-  } else {
-    h += `<div class="helpline" aria-live="polite">${empties ? `${empties} empty spot${empties === 1 ? '' : 's'}. Tap a spot to choose what goes there.` : 'All spots are full. Tap a spot to change it.'}</div>`;
-  }
+  h += `<div class="helpline" aria-live="polite">${empties ? `${empties} empty spot${empties === 1 ? '' : 's'}. Tap a spot to choose what goes there.` : 'All spots are full. Tap a spot to change it.'}</div>`;
   h += `<div class="spots">${Array.from({ length: n }, (_, i) => spotTile(i)).join('')}${addSpotTile()}</div>`;
-  h += `<div class="sticky"><button class="btn primary" data-act="close">Done${empties ? `: ${empties} spot${empties === 1 ? '' : 's'} still empty` : ': shelves are set'}</button></div>`;
+  // The confirm floats over the bottom bar (no layout change), so the tiles never move under a finger.
+  const cost = nextSpotCost(state);
+  const confirm = buyConfirm && cost !== null ? `<div class="card confirm ovl"><b>Add shelf spot ${n + 1} for ${money(cost, 0)}?</b><div class="sub">It starts working tomorrow at 07:00. You have ${money(state.cash, 0)}.</div>
+      <div class="two"><button class="btn primary" data-act="buyspot">Buy for ${money(cost, 0)}</button><button class="btn ghost" data-act="buycancel">Not now</button></div></div>` : '';
+  h += `<div class="sticky"><button class="btn primary" data-act="close" ${confirm ? 'tabindex="-1" aria-hidden="true"' : ''}>Done${empties ? `: ${empties} spot${empties === 1 ? '' : 's'} still empty` : ': shelves are set'}</button>${confirm}</div>`;
   return h;
 }
 
@@ -346,15 +371,15 @@ function standingEditor(pid: string): string {
   const so = findStanding(state, pid);
   const t = now();
   const from = nextRunAfter(t);
-  const eff = so ? standingAt(so, from) : null;
-  const qty = soDraft?.pid === pid ? soDraft.qty : eff?.qty ?? 10;
-  const days = soDraft?.pid === pid ? soDraft.days : eff?.days ?? EVERY_DAY;
+  const d = soDraft?.pid === pid ? soDraft : { ...standingDraft(so, t), pid };
+  const { qty, days, paused } = d;
   const arrive = p.fresh ? morningAfter(from, 0) : morningAfter(from, 2);
   const names = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   const order = [1, 2, 3, 4, 5, 6, 0];
   const every = days.length === 7;
-  const exists = !!so && !standingAt(so, from).cancelled;
-  return `<div class="card editor"><div class="dtop">${productIcon(pid, 'big')}<div class="grow"><b>Repeat order: ${p.name}</b><div class="sub">${SUPPLIER.name} · ${money(p.cost)} each, no discount</div></div></div>
+  const exists = !!liveStanding(state, pid, t);
+  const pausedBox = exists && paused ? `<div class="pausedbox" role="status"><div class="grow"><b>Paused</b><div class="sub">Nothing is bought until you resume. Saving a change keeps it paused.</div></div><button class="btn small" data-act="soresume:${pid}">Resume</button></div>` : '';
+  return `<div class="card editor"><div class="dtop">${productIcon(pid, 'big')}<div class="grow"><b>Repeat order: ${p.name}</b><div class="sub">${SUPPLIER.name} · ${money(p.cost)} each, no discount</div></div></div>${pausedBox}
     <div class="priceRow"><span>Amount each run</span><div class="step"><button class="btn small" data-act="soq:-5" aria-label="5 fewer" ${qty <= 5 ? 'disabled' : ''}>−5</button><span class="v">${qty}</span><button class="btn small" data-act="soq:5" aria-label="5 more">+5</button></div></div>
     <div class="muted" style="margin:6px 0 4px">Which days</div>
     <div class="days"><button class="dchip wide ${every ? 'on' : ''}" data-act="sod:all" aria-pressed="${every}">Every day</button>
@@ -419,7 +444,7 @@ function ordersPanel(): string {
       <span class="chip2 when">${CLOCK} Arrives ${arrivalPhrase(t, arrive)}</span>
       <div class="sub lastsline">${last ? HOURGLASS + ' ' + last : LEAF + ' Long life: no rush'}</div>
       <div class="step full"><button class="btn small" data-act="qty:${p.id}:-10" aria-label="Order 10 fewer ${p.name}" ${n ? '' : 'disabled'}>−10</button><span class="v">${n}</span><button class="btn small" data-act="qty:${p.id}:10" aria-label="Order 10 more ${p.name}">+10</button></div>
-      <button class="btn ghost rep" data-act="soedit:${p.id}">${REPEAT} ${findStanding(state, p.id) ? 'Repeat settings' : 'Repeat daily'}</button>
+      <button class="btn ghost rep" data-act="soedit:${p.id}">${REPEAT} ${liveStanding(state, p.id, t) ? 'Repeat settings' : 'Repeat daily'}</button>
     </div>`;
   }
   h += `</div>`;
@@ -626,7 +651,8 @@ function flash(msg: string) {
   toastTimer = window.setTimeout(hideToast, 3500);
 }
 
-function refresh() { renderHud(); renderTabs(); renderPanel(); renderOverlay(); renderPop(); updateScene(); save(); }
+function render() { renderHud(); renderTabs(); renderPanel(); renderOverlay(); renderPop(); updateScene(); }
+function refresh() { render(); save(); }
 
 function afterAdvance(presence: Presence, steps: number) {
   if (!steps) return;
@@ -654,11 +680,17 @@ function clearPopsLater() {
 }
 function resetViews() { selSlot = null; buyConfirm = false; soEdit = null; soDraft = null; }
 
+document.addEventListener('input', (ev) => { const t = ev.target as HTMLElement; if (t.id === 'shopname') shopDraft = (t as HTMLInputElement).value; });
+
 document.addEventListener('click', (ev) => {
   const el = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
   if (!el) return;
   const [act, a, b] = el.dataset.act!.split(':');
   const t = now();
+  // Repeated taps (double or triple click) never trigger a second action: right after a spot is bought nothing else
+  // counts, and right after a picker opens no product can be placed.
+  const since = (x: number) => Date.now() - x < 450;
+  if (since(boughtAt) || (act === 'place' && since(pickedAt))) return;
   let msg = '';
   let toTop = false;
   switch (act) {
@@ -668,7 +700,7 @@ document.addEventListener('click', (ev) => {
       break;
     case 'close': collapsed = true; resetViews(); break;
     case 'open': {
-      { const inp = document.getElementById('shopname') as HTMLInputElement | null; state.shopName = (inp?.value || '').trim().slice(0, 18) || 'Corner Shop'; } const r = openingCrowd(state, t); if (r.ok) { scene.rush(Math.min(6, r.customers ?? 6)); } msg = r.msg; break; }
+      { const inp = document.getElementById('shopname') as HTMLInputElement | null; state.shopName = (inp?.value ?? shopDraft ?? '').trim().slice(0, 18) || 'Corner Shop'; shopDraft = null; } const r = openingCrowd(state, t); if (r.ok) { scene.rush(Math.min(6, r.customers ?? 6)); } msg = r.msg; break; }
     case 'serve': { const r = serveRush(state, t); if (r.ok) scene.rush(Math.min(6, r.customers ?? 4)); msg = r.msg; break; }
     case 'clean': msg = cleanShop(state, t).msg; break;
     case 'garbage': msg = takeOutGarbage(state, t).msg; break;
@@ -678,7 +710,7 @@ document.addEventListener('click', (ev) => {
     case 'price': { const pid = a; setPrice(state, pid, state.prices[pid] + Number(b)); break; }
     case 'fixprice': { tab = 'shelves'; collapsed = false; resetViews(); const i = state.plan.indexOf(a); selSlot = i >= 0 ? i : null; toTop = true; break; }
     // shelves
-    case 'spot': selSlot = Number(a); buyConfirm = false; toTop = true; break;
+    case 'spot': selSlot = Number(a); buyConfirm = false; toTop = true; pickedAt = Date.now(); break;
     case 'spotback': selSlot = null; toTop = true; break;
     case 'scat': shelfCat = a; break;
     case 'place': {
@@ -696,7 +728,7 @@ document.addEventListener('click', (ev) => {
       break;
     }
     case 'buycancel': buyConfirm = false; break;
-    case 'buyspot': { const r = buySpot(state); buyConfirm = false; if (r.ok) { popSlot = state.plan.length - 1; clearPopsLater(); } msg = r.msg; break; }
+    case 'buyspot': { if (!buyConfirm) break; const r = buySpot(state); buyConfirm = false; boughtAt = Date.now(); if (r.ok) { popSlot = state.plan.length - 1; clearPopsLater(); } msg = r.msg; break; }
     // orders
     case 'ocat': orderCat = a; break;
     case 'qty': draft[a] = Math.max(0, (draft[a] ?? 0) + Number(b)); break;
@@ -707,9 +739,7 @@ document.addEventListener('click', (ev) => {
     }
     // standing orders
     case 'soedit': {
-      const so = findStanding(state, a);
-      const eff = so ? standingAt(so, nextRunAfter(t)) : null;
-      soEdit = a; soDraft = { pid: a, qty: eff?.qty ?? 10, days: eff ? [...eff.days] : [...EVERY_DAY] };
+      soEdit = a; soDraft = { pid: a, ...standingDraft(findStanding(state, a), t) };
       tab = 'orders'; collapsed = false; toTop = true; break;
     }
     case 'soq': if (soDraft) soDraft.qty = Math.max(5, Math.min(500, soDraft.qty + Number(a))); break;
@@ -717,7 +747,8 @@ document.addEventListener('click', (ev) => {
       if (a === 'all') soDraft.days = [...EVERY_DAY];
       else { const d = Number(a); soDraft.days = soDraft.days.includes(d) ? soDraft.days.filter((x) => x !== d) : [...soDraft.days, d].sort(); }
     } break;
-    case 'sosave': if (soDraft) { msg = setStanding(state, t, soDraft.pid, { qty: soDraft.qty, days: soDraft.days, paused: false }).msg; soEdit = null; soDraft = null; } break;
+    case 'sosave': if (soDraft) { msg = setStanding(state, t, soDraft.pid, { qty: soDraft.qty, days: soDraft.days, paused: soDraft.paused }).msg; soEdit = null; soDraft = null; } break;
+    case 'soresume': { msg = setStanding(state, t, a, { paused: false }).msg; if (soDraft) soDraft.paused = false; break; }
     case 'socancel': msg = cancelStanding(state, t, a).msg; soEdit = null; soDraft = null; break;
     case 'soclose': soEdit = null; soDraft = null; break;
     case 'sopause': {
@@ -740,7 +771,7 @@ document.addEventListener('click', (ev) => {
       else doSkip(delta);
       break;
     }
-    case 'restart': state = fresh(); draft = {}; overlay = 'none'; pendingReport = null; tab = 'shop'; collapsed = false; skipOpen = false; resetViews(); break;
+    case 'restart': state = fresh(); shopDraft = null; draft = {}; overlay = 'none'; pendingReport = null; tab = 'shop'; collapsed = false; skipOpen = false; resetViews(); break;
   }
   refresh();
   if (toTop) $('panel').scrollTop = 0;
@@ -756,7 +787,12 @@ function doSkip(ms: number) {
   runClock(true);
 }
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { runClock(); refresh(); } else save(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { save(); return; }
+  if (saveAction(myRev, storedRev()) === 'adopt') adoptNewerSave(); // another tab saved while this one was away
+  runClock(); refresh();
+});
+window.addEventListener('storage', (ev) => { if (ev.key === REV_KEY && saveAction(myRev, storedRev()) === 'adopt') adoptNewerSave(); });
 window.addEventListener('pagehide', save);
 
 // ---------- boot ----------
