@@ -462,7 +462,7 @@ export function setPlanSlot(s: GameState, slot: number, pid: string | null) {
   s.plan[slot] = pid;
 }
 
-/** Price of the next shelf spot, or null when all 12 are bought. */
+/** Price of the next shelf spot, or null when all 18 are bought. */
 export function nextSpotCost(s: GameState): number | null {
   const n = s.plan.length;
   return n >= MAX_SLOTS ? null : SPOT_COSTS[n - START_SLOTS] ?? null;

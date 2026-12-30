@@ -50,8 +50,8 @@ export const CLOSE_HOUR = 21; // shop is open for hours 7..20, closed from 21:00
 export const START_CASH = 3000;
 export const START_SLOTS = 10; // shelf spots at the start (old 8-spot saves get 10 for free)
 export const MAX_SLOTS = 18;
-/** Price of the 11th to the 18th spot, in order. A new spot works from the next 07:00. First guess, to tune. */
-export const SPOT_COSTS = [450, 700, 1000, 1400, 1900, 2500, 3200, 4000];
+/** Price of the 11th to the 18th spot, in order. A new spot works from the next 07:00. Each step is at most $200 more than the one before. */
+export const SPOT_COSTS = [250, 400, 550, 700, 900, 1100, 1300, 1500];
 export const SHELF_CAP = 20; // units a shelf slot holds; refilled from the back room every hour
 export const ENERGY_MAX = 10;
 export const ENERGY_PER_HOUR = 1 / 1.5; // +1 every 90 minutes
