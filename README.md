@@ -31,6 +31,7 @@ The shop then works out everything that happened, hour by hour, and shows the "W
 - Stock (back room): batches by expiry date, soonest first. The oldest is sold first.
 - Customer requests: each one shows where it stands and clears itself after a full day on the shelf.
 - Staff (Shop tab): hire Tomás (cashier), Priya (stock clerk) and Gus (cleaner). Wages go with the weekly bills; what they do also happens while you are away. Rules and balance: `docs/spec.md`, section 15.
+- Suppliers (Orders tab): Marta, Dex and Noor, each with their own prices, delivery times and way of bargaining. Crane's Market across the street (Shelves tab): compare prices. Rules and balance: `docs/spec.md`, section 16.
 - "Do this now" hint on the main screen.
 
 ### Other commands
@@ -43,7 +44,7 @@ npm run e2e     # plays the game in headless Chromium at 390x844 and saves scree
 
 ### Code layout
 
-- `src/sim/`: the shop simulation as plain functions (no rendering). Seeded and deterministic. Also `timejump.ts` (skip-ahead), `hints.ts`, `requests.ts`, `expiry.ts`.
+- `src/sim/`: the shop simulation as plain functions (no rendering). Seeded and deterministic. Also `timejump.ts` (skip-ahead), `hints.ts`, `requests.ts`, `expiry.ts`, `staff.ts`, `suppliers.ts` (prices, bargaining, short deliveries), `rival.ts` (Crane's Market).
 - `src/scene/view.ts`: the painted shop (picture, stock layers, people, chips, time of day). `src/scene/layout.ts`: the geometry (shelf regions, paths). `?debug=spots` draws it. `src/art/`: the painted pictures.
 - `src/main.ts`: panels, HUD, receipts, saving.
 - `tests/`: simulation tests. `e2e/play.mjs`: scripted playthrough.

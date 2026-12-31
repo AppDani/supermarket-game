@@ -54,9 +54,9 @@ export interface Supplier {
   like: string; // one line on what they are like
 }
 export const SUPPLIERS: Supplier[] = [
-  { id: 'hillside', name: 'Hillside Wholesale', person: 'Marta', factor: { fresh: 1, other: 1 }, freshMorning: 1, otherDays: 2, cats: null, tiers: [{ min: 800, pct: 7 }, { min: 400, pct: 4 }], like: 'Exact and never late. What you order is what you get.' },
-  { id: 'dockside', name: 'Dockside Discount', person: 'Dex', factor: { fresh: 0.95, other: 0.82 }, freshMorning: 2, otherDays: 4, cats: null, tiers: [], like: 'Cheap, slow, and not always complete. Loves to haggle.' },
-  { id: 'greenway', name: 'Greenway Farms', person: 'Noor', factor: { fresh: 1.2, other: 1.2 }, freshMorning: 1, otherDays: 1, cats: ['fresh', 'dairy'], tiers: [], like: 'Better food at a higher price, and proud of it.' },
+  { id: 'hillside', name: 'Hillside Wholesale', person: 'Marta', factor: { fresh: 1, other: 1 }, freshMorning: 1, otherDays: 2, cats: null, tiers: [{ min: 800, pct: 7 }, { min: 400, pct: 4 }], like: 'Exact, complete and never late.' },
+  { id: 'dockside', name: 'Dockside Discount', person: 'Dex', factor: { fresh: 0.95, other: 0.82 }, freshMorning: 2, otherDays: 4, cats: null, tiers: [], like: 'Cheap, slow, and loves to haggle.' },
+  { id: 'greenway', name: 'Greenway Farms', person: 'Noor', factor: { fresh: 1.2, other: 1.2 }, freshMorning: 1, otherDays: 1, cats: ['fresh', 'dairy'], tiers: [], like: 'Better food, and proud of it.' },
 ];
 export const SUPPLIER_BY_ID = Object.fromEntries(SUPPLIERS.map((x) => [x.id, x])) as Record<SupplierId, Supplier>;
 export const HOME_SUPPLIER: SupplierId = 'hillside'; // stock, orders and repeat orders without a supplier (older saves) are Hillside's

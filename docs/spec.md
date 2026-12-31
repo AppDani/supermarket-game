@@ -52,7 +52,7 @@ You open a tiny neighborhood market with little cash and nobody to help. **(you)
 
 **Orders**
 - You pay when you order. Fresh goods arrive the next morning; other goods take about 2 days. **(you)**
-- Three suppliers: a reliable one, a cheap and slow one, and a local one with better quality at a higher price. You can bargain for a discount on bigger orders.
+- Three suppliers: a reliable one, a cheap and slow one, and a local one with better quality at a higher price. You can bargain for a discount on bigger orders. Rules and numbers: section 16.
 - Fresh food expires. Food past its date is thrown away, and you lose what you paid.
 
 **Prices and customers**
@@ -152,7 +152,7 @@ All original, all adults, drawn and named in the design stage:
 - Three supplier contacts, each with their own way of bargaining.
 - Five regular customers with their own tastes and opinions.
 - The banker, polite and exact.
-- The rival across the street.
+- The rival across the street: Vic Crane, Crane's Market.
 - A small group of people to hire.
 
 **Tone:** grown-up, warm, a little dry. Real dilemmas, no baby talk, no flying coins.
@@ -297,3 +297,60 @@ The first wage is affordable on day 5. Tomás is ahead for good from day 6, Priy
 **Checks.** `e2e/turns.mjs` (every drawn frame: nobody narrower than 85%), `e2e/v20.mjs` (a week with empty shelves, shots), `e2e/staff.mjs` (hire, skip a week, wage bill, report, let go, old save), `e2e/staffshop.mjs` (the picture), `e2e/flow.mjs <url> staff` (gaps and stands with everybody at work), `e2e/v19.mjs` (shots).
 
 **Counter.** The top edge of `COUNTER_OUTLINE` now follows the worktop, monitor and plant exactly; the stock layer uses `COUNTER_STOCK_OUTLINE`, which adds the snack box on the counter, so somebody behind the counter is also behind the box.
+
+## 16. Suppliers and the rival
+
+**The lesson:** the cheapest price is not always the best deal, and you don't have to win every price war.
+
+| Who | Price against normal | Arrives | What to know |
+|---|---|---|---|
+| Marta, Hillside Wholesale | Normal; 4% off from $400, 7% from $800 | Fresh next morning, the rest in 2 days | Never late, never short |
+| Dex, Dockside Discount | 18% less for goods that keep, 5% less for fresh food | Fresh on the second morning, the rest after 4 days | About 1 delivery in 4 comes 10 to 30% short; the missing goods are paid back when it arrives |
+| Noor, Greenway Farms | 20% more | Next morning | Fresh and dairy only. Customers accept a price up to 12% higher without minding and buy 8% more of it |
+
+An order goes to one supplier; each has its own basket. Every batch in stock knows its supplier, and the oldest is still sold first. Customers judge the batch that is sold next. A repeat order has a supplier too and pays the full listed price.
+
+**Bargaining.** Free, no energy, for orders of $150 or more, once per supplier per shop day. The try is spent when you ask and is saved with the answer, the offer and the order, so a reload brings all of it back. Ask for 4, 8 or 12%. The answer is yes, a counter-offer to take or leave, or no. The deal holds that day for one order of at least 90% of the size you asked about. The volume discount and a bargained one do not add up: the better one counts.
+- Marta: size of the order and regular business. A bold ask costs a little of the counter-offer, nothing else.
+- Dex: often says yes to a bold ask. Every percent above 4 makes a short delivery 2 points more likely (12%: 41 in 100), and the screen says so before you ask and before you pay.
+- Noor: low offers at first, good ones once you are a regular. Asking for 12% before that: no, and the relationship drops by 18 for some days.
+
+**Relationship.** One number from 0 to 100 per supplier, starting at 50, shown as a word with its reason ("Annoyed. You asked for a big discount on good food."). Each shop day with an order brings it up (less the closer you are), five days without an order cool it down, annoyance passes by 3 a day. Repeat orders count.
+
+**Crane's Market.** Vic Crane sells all 18 products at 88 to 108% of the usual price, to the nearest 5 cents. Every 3 days he changes about a third of them. His prices are not in the save: they follow from the shop's seed and the day (`cranePrice` in `src/sim/rival.ts`), so a reload, an old save and a long jump always agree. A price war (a surprise, next step) goes in there: keep days, products and factor in the save and apply them in `cranePrice`.
+- Customers compare your price with the usual price and with his. Up to 4% of difference nobody notices. Beyond that each percent you are dearer sends 1.2% of the sales to him (at most 40%); a perfect reputation keeps 30% of those people, a clean shop 15%. Each percent you are cheaper wins 0.2% (at most 4%).
+- **Where it lives.** In the Shelves tab, because that is where the prices are set: his price and what it does stand beside the price editor of each product, and a row on top opens "Crane's Market today" (his face, a remark, every product with both prices and the difference in words). A tap on a product there opens its price editor, and back returns to the list. No sixth tab.
+
+**Report.** Short deliveries with what was missing and the money back, what bargaining saved on the orders since the last report (on top of the volume discount), and about how much went to Crane's Market because of the price, with the product that mattered most. None of it is red: the refund is not a loss, and the sales that went to Crane are an estimate the player may well accept.
+
+**Saves.** All new fields are optional. Stock, orders and repeat orders without a supplier are Hillside's.
+
+**Balance** (`tests/market-balance.test.ts`: the players of section 15, 40 days, 6 seeds; worth is cash, stock, goods on the way and shelf spots bought):
+
+| Ordering by hand, against only Marta without bargaining | 4 visits a day | 2 visits a day |
+|---|---|---|
+| Only Marta | $32,022 | $26,400 |
+| Only Marta, asks for 8% | +1.5% | +2.2% |
+| Only Dex | -7.4% | -10.4% |
+| Only Dex, asks for 12% | +5.8% | +1.2% |
+| Marta for fresh food, Dex for the rest | -1.6% | -3.6% |
+| Noor for fresh food, Dex for the rest, bargains with both | +9.3% | +8.7% |
+| The same, and chooses its prices product by product | +13.3% | +12.6% |
+| The same mix, but asks Noor for 12% every day | +0.3% | +0.2% |
+
+With repeat orders only (no discounts at all), Dex for everything ends 6.5% / 3.4% ahead of Marta, and Noor for fresh food with Dex for the rest 5.8% / 4.9%: without anybody at the counter, cheap wins a little.
+
+Noor sells ten products. A shop with only those ten earns 3.0% less (4 visits) or 0.3% more (2 visits) with her than with Marta, and 12 to 15% more when it bargains with her.
+
+| Prices, against always the usual price | By hand, 4 / 2 visits | Repeat orders, 4 / 2 visits |
+|---|---|---|
+| Chooses product by product | +3.6% / +4.4% | +2.0% / +2.5% |
+| Matches Crane on everything | +0.9% / +1.0% | -0.7% / -0.7% |
+| 5% under Crane on everything | +1.0% / +1.4% | -2.4% / -2.6% |
+| 15% under Crane on everything | -9.1% / -8.4% | -19.8% (one shop of six goes into the red) / -20.3% |
+
+A player who buys only from Marta by repeat order and never bargains ends 2.0% (4 visits) and 1.8% (2 visits) below what the same player had before this step ($24,997 and $20,764). Hires still pay back as in section 15 (+$1,310 / +$1,150 / +$297 / all three +$2,963 with 4 visits), and three wages in the first week of a weak shop still lead to the overdraft around day 22.
+
+**Art.** Four portraits of 256 px (40 KB in all, `scripts/still-art.mjs <name> face`), each loaded when a screen shows it. Nobody new walks around the shop.
+
+**Checks.** `tests/suppliers.test.ts`, `tests/rival.test.ts`, `e2e/market.mjs` (played for real, with a save made on the live version before this step), `e2e/v21.mjs` (shots and layout at 390 and 360 px).

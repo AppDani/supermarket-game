@@ -536,7 +536,7 @@ function cranePanel(): string {
 }
 
 // ----- orders -----
-const pctWord = (n: number) => (n === 0 ? 'the normal price' : `about ${Math.abs(n)}% ${n < 0 ? 'less' : 'more'} than normal`);
+const pctWord = (n: number) => `about ${Math.abs(n)}% ${n < 0 ? 'less' : 'more'} than normal`;
 const oneIn = (risk: number) => (risk <= 0.27 ? '1 delivery in 4' : risk <= 0.36 ? '1 delivery in 3' : '2 deliveries in 5');
 const TAGS: Record<SupplierId, string> = { hillside: 'On time', dockside: 'Cheap, slow', greenway: 'Better, dearer' };
 function supplierPicker(on: SupplierId, act: string, ids: SupplierId[], tag: (id: SupplierId) => string): string {
@@ -544,19 +544,19 @@ function supplierPicker(on: SupplierId, act: string, ids: SupplierId[], tag: (id
 }
 function tieLine(id: SupplierId): string {
   const k = tie(state, id);
-  return `<div class="moodl ${k.rel < 45 ? 'low' : ''}">${FACE_ICON(k.rel)}<b>${tieWord(k)}</b><span>${tieWhy(k, now())}</span></div>`;
+  return `<div class="moodl ${k.rel < 45 ? 'low' : ''}">${FACE_ICON(k.rel)}<b>${tieWord(k)}</b>${k.why.length ? `<span>${tieWhy(k, now())}</span>` : ''}</div>`;
 }
 function supplierCard(id: SupplierId): string {
   const x = SUPPLIER_BY_ID[id], t = now(), fresh = arrivesAt(t, id, 'bread'), other = arrivesAt(t, id, 'water');
   const f = Math.round((x.factor.fresh - 1) * 100), o = Math.round((x.factor.other - 1) * 100);
   const facts = [
     `${CLOCK}<span>${x.cats ? `Arrives <b>${arrivalPhrase(t, fresh)}</b>` : `Fresh food arrives <b>${arrivalPhrase(t, fresh)}</b>, the rest <b>${arrivalPhrase(t, other)}</b>`}</span>`,
-    f === o ? `${COINS}<span>${f === 0 ? 'Normal prices' : `Prices ${pctWord(f)}`}${x.cats ? ', fresh food and dairy only' : ''}</span>` : `${COINS}<span>Goods that keep ${pctWord(o)}, fresh food ${pctWord(f)}</span>`,
+    f === o ? `${COINS}<span>Prices ${pctWord(f)}${x.cats ? ', fresh food and dairy only' : ''}</span>` : `${COINS}<span>Goods that keep ${pctWord(o)}, fresh food ${pctWord(f)}</span>`,
   ];
+  if (f === 0 && o === 0) facts.pop(); // (said with the volume discount below)
   if (shortRisk(id)) facts.push(`${WARN}<span>About <b>${oneIn(shortRisk(id))}</b> comes 10 to 30% short. You get the money back for it, not the goods.</span>`);
   if (id === 'greenway') facts.push(`${STAR.replace('"ico"', '"ico sm"')}<span>Better food: customers accept a price about 12% higher and buy a little more of it.</span>`);
-  return `<div class="card supc"><b class="nm2">${x.name}</b><div class="sub">${x.like}</div>
-    <div class="facts">${facts.map((y) => `<div>${y}</div>`).join('')}</div>${tieLine(id)}</div>`;
+  return `<div class="card supc"><div class="facts">${facts.map((y) => `<div>${y}</div>`).join('')}</div>${tieLine(id)}</div>`;
 }
 /** The bargaining card: same look as a customer's question. One try a day with each supplier; it is spent when you ask. */
 function hagglePanel(): string {
@@ -647,14 +647,14 @@ function ordersPanel(): string {
   const cats = CATEGORIES.filter((c) => !x.cats || x.cats.includes(c.id)), cat = orderCat === 'all' || cats.some((c) => c.id === orderCat) ? orderCat : cats[0].id;
   const counts: Record<string, number> = {};
   for (const p of PRODUCTS) if ((mine[p.id] ?? 0) > 0) counts[p.cat] = (counts[p.cat] ?? 0) + 1;
-  let h = head('Order goods', `You pay now, boxes come later${member(state, 'priya') ? '. Priya unpacks.' : '.'}`);
+  let h = head(x.name, x.like);
   h += supplierPicker(supplier, 'sup', SUPPLIERS.map((y) => y.id), (id) => TAGS[id]);
   h += supplierCard(supplier);
-  if (x.tiers.length) h += `<div class="deal">${next ? `Spend ${money(next.min, 0)} to save ${next.pct}%. You are at ${money(q.gross, 0)}.` : `Best volume discount reached: ${q.size}%.`}
+  if (x.tiers.length) h += `<div class="deal">${next ? `Normal prices, ${next.pct}% off from ${money(next.min, 0)} (now ${money(q.gross, 0)})` : `Normal prices, and the best volume discount: ${q.size}%`}
     <div class="sbar teal"><i style="width:${Math.min(100, (q.gross / x.tiers[0].min) * 100)}%"></i></div></div>`;
   for (const o of state.orders.filter((y) => y.short && t - y.arriveTs < 2 * DAY_MS)) h += `<div class="req"><span class="rico">${WARN}</span><div class="grow"><b>${SUPPLIER_BY_ID[supplierOf(o)].name}: delivery #${o.id} came short</b><div class="rstate">${missing(o)}</div></div></div>`;
   h += standingSection();
-  h += `<h2 class="sec">Products from ${x.person}</h2>` + catChips(cat, 'ocat', counts, cats);
+  h += catChips(cat, 'ocat', counts, cats);
   h += `<div class="ogrid">`;
   for (const p of PRODUCTS.filter((y) => sells(supplier, y.id) && (cat === 'all' || y.cat === cat))) {
     const inc = incomingStock(state, p.id), box = boxedStock(state, p.id), n = mine[p.id] ?? 0;
