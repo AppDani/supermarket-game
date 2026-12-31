@@ -8,6 +8,8 @@ const URL = process.argv[2] ?? 'http://localhost:5199/supermarket-game/';
 const browser = await chromium.launch();
 const mk = async (block) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await ctx.addInitScript(() => { const R = Date; const base = new R(2026, 11, 29, 10, 20).getTime(); const t0 = R.now(); // (always during opening hours, whatever the clock says)
+    class D extends R { constructor(...a) { if (a.length) super(...a); else super(base + (R.now() - t0)); } static now() { return base + (R.now() - t0); } } window.Date = D; });
   const reqs = []; if (block) await ctx.route(/-walk[^/]*\.webp/, (r) => (r.request().resourceType() === 'image' && !/owner-walk/.test(r.request().url()) ? r.abort() : r.continue())); // (the pictures only: the dev server also loads each file as a module)
   const page = await ctx.newPage(); const errors = [];
   page.on('request', (r) => reqs.push(r.url()));

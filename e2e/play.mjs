@@ -34,7 +34,7 @@ const click = async (sel, opts = {}) => { await page.locator(sel).first().click(
 const tab = (name) => click(`#tabs button[aria-label="${name}"]`);
 const st = () => page.evaluate(() => { const s = window.__shop.state; return { cash: s.cash, rep: s.rep, energy: s.energy, bankrupt: !!s.bankrupt, od: s.overdraftSince, now: new Date(window.__shop.now()).toString().slice(0, 21) }; });
 const skip = async (label, quiet = false) => {
-  const box = await page.locator('#p-clock').boundingBox();
+  let box = null; for (let i = 0; i < 20 && !box; i++) { box = await page.locator('#p-clock').boundingBox(); if (!box) await page.waitForTimeout(150); } // (the top bar may just be drawn again)
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down(); await page.waitForTimeout(800); await page.mouse.up();
   await page.waitForTimeout(300);
