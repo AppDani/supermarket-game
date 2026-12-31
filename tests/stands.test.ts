@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ASK, ISLAND_OUTLINE, LINE, LONG_SHELF_OUTLINE, COUNTER_OUTLINE, OCCLUDERS, PAY, QUEUE_MAX, SPOTS, standGroup, type Pt } from '../src/scene/layout';
+import { ASK, CASHIER, CORNER, ISLAND_OUTLINE, LINE, LONG_SHELF_OUTLINE, COUNTER_OUTLINE, OCCLUDERS, PAY, QUEUE_MAX, SPOTS, standGroup, type Pt } from '../src/scene/layout';
 
 const inside = (p: Pt, poly: Pt[]) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) c = !c; } return c; };
 const d = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -19,6 +19,12 @@ describe('where people stand', () => {
     for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) expect(d(a, b)).toBeGreaterThanOrEqual(28);
     for (const s of SPOTS) for (const p of all) expect(d(s.stand, p), s.name).toBeGreaterThanOrEqual(28);
     expect(LINE(0)).toEqual(PAY);
+  });
+  it('the owner\'s place in the coffee corner is clear of every stand, the line and the front wall', () => {
+    for (const s of SPOTS) expect(d(s.stand, CORNER), s.name).toBeGreaterThanOrEqual(40);
+    for (let r = 0; r < QUEUE_MAX; r++) expect(d(LINE(r), CORNER)).toBeGreaterThan(100);
+    expect(d(CASHIER, CORNER)).toBeGreaterThan(100);
+    expect(inside(CORNER, FACADE) || inside(CORNER, LONG_SHELF_OUTLINE)).toBe(false);
   });
   it('everyone stands on real floor: not in a shelf, not in the front wall, not past the glass rail', () => {
     const pts: [string, Pt][] = [...SPOTS.map((s): [string, Pt] => [s.name, s.stand]), ...Array.from({ length: QUEUE_MAX }, (_, r): [string, Pt] => ['line ' + r, LINE(r)]), ['ask', ASK]];

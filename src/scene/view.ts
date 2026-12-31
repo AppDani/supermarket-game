@@ -11,7 +11,7 @@ import { camToGeo, clampCam, homeCam, panBy, toArt, zoomAt, ZOOM_MAX, type Cam, 
 import { productIcon } from '../ui/icons';
 import {
   ART_H, ART_W, COVER_W, COUNTER_OUTLINE, ISLAND_OUTLINE, LONG_SHELF_OUTLINE, behindCounter, CASHIER, COUNTER_Z, INTERIOR_BOTTOM, CUSTOMERS, DOOR_IN, DOOR_OUT, FACADE_Z, OCCLUDERS, PAVEMENT, PAY, PERSON_H, SHOP_BOTTOM, SHOP_TOP,
-  ASK, LINE, QUEUE_MAX, standGroup, SPOTS, SPRITE, STREET_END, STREET_START, centroid, lowerHalf, type Pt, type Quad,
+  ASK, CORNER, LINE, QUEUE_MAX, standGroup, SPOTS, SPRITE, STREET_END, STREET_START, centroid, lowerHalf, type Pt, type Quad,
 } from './layout';
 
 const PEOPLE = import.meta.glob('../art/people/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
@@ -23,6 +23,8 @@ export interface ViewOpts {
   plan: (string | null)[]; // what will be there from 07:00 (also one per owned spot)
   fill: number[]; // 0..1 stock level of each shelf spot
   dirt: number; garbage: number; boxes: number; hour: number; open: boolean; perHour: number; shopName?: string;
+  staff?: string[]; // the employees at work right now (sprite names): tomas takes the till, gus cleans, priya carries
+  unpacked?: number; // deliveries Priya has unpacked so far (each one is a trip with a box, in the picture)
   asking?: string | null; // the look of the customer who is asking the player a question (must be one of the people drawn)
 }
 
@@ -51,15 +53,16 @@ function spotZ(name: string): number {
 
 type Level = 0 | 1 | 2;
 interface SpotView { half: HTMLElement[]; full: HTMLElement[]; chip: HTMLElement; level: Level; sig: string }
-interface Node { p: Pt; act?: 'enter' | 'leave' | 'end'; pause?: number }
+interface Node { p: Pt; act?: 'enter' | 'leave' | 'end' | 'till'; pause?: number }
 interface Walker {
-  el: HTMLElement; img: HTMLElement; sh: HTMLElement; sprite: string; x: number; y: number; route: Node[]; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out' | 'owner' | 'ask';
+  el: HTMLElement; img: HTMLElement; sh: HTMLElement; sprite: string; x: number; y: number; route: Node[]; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out' | 'owner' | 'ask' | 'staff';
   wait: number; speed: number; bob: number; inside: boolean; spot: number; hold: number; face: 1 | -1; moving: boolean;
   v: number; ph: number; ph0: number; fs: number; // current speed, step phase, personal phase, smooth facing (-1..1)
   cyc?: number; // walking with real frames: position in the walk cycle (in cycles)
   idleT?: number; // how long a walking customer has been (nearly) still
   delay?: number; // a rush customer who has not come round the corner yet (hidden, drawn nowhere)
   hx?: number; hy?: number; yielding?: boolean; yieldT?: number; noYield?: number; // heading, and keeping a gap to the person ahead
+  stay?: number; tasks?: number; // an employee: how long they stay at this stand, how many jobs they have done
   wk?: HTMLElement; walking?: boolean; // a customer's walk layer (made once the sheet is loaded); true while it, not the standing picture, is shown
 }
 
@@ -77,6 +80,12 @@ function branchOf(i: number): { k: number; pts: Pt[] } {
 }
 /** The way from the end of the spine to the waiting spot of a customer with a question (open floor, away from the line). */
 const ASK_WAY: Pt[] = [[470, 542], [520, 516]];
+/** Round the left end of the counter to the till, and from the coffee corner to the spine. */
+const TILL_WAY: Pt[] = [[441, 452], [441, 408], [480, 394]];
+const CORNER_WAY: Pt[] = [[226, 462], [246, 488]];
+/** Next to the cashier, behind the counter: where the owner helps out at a rush when an employee has the till. */
+const HELP: Pt = [474, 395];
+const isStaff = (w: { stage: string; sprite: string }) => w.stage === 'staff' || w.sprite === 'tomas' || w.sprite === 'priya' || w.sprite === 'gus';
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const rev = <T,>(a: T[]) => [...a].reverse();
 const nodes = (pts: Pt[]): Node[] => pts.map((p) => ({ p }));
@@ -89,6 +98,8 @@ const GARBAGE: Pt[] = [[130, 678], [146, 686], [114, 686], [138, 696], [122, 702
 export const FOLLOW_GAP = 40;
 /** The owner's walking speed: a walk cycle (two steps) takes about 1.2 s, and the feet cover the floor at the speed she moves. */
 const OWNER_SPEED = speedForCycle(1.2);
+/** Where Priya picks up a box: on the pavement beside the door. */
+const FETCH: Pt = [150, 692];
 const BOXES: Pt[] = [[520, 520], [544, 512], [532, 536], [556, 526], [520, 504], [544, 496], [566, 512], [508, 534]];
 
 export class ShopView {
@@ -98,7 +109,14 @@ export class ShopView {
   private spots: SpotView[] = [];
   private people: HTMLElement;
   private walkers: Walker[] = [];
+  /** Who stands at the till: the owner, or Tomás when he works. `c` is the figure drawn there. */
   private cash!: { el: HTMLElement; bd: HTMLElement; head: HTMLElement | null; greet: number; who: Walker | null };
+  private figs: Partial<Record<'owner' | 'tomas', { el: HTMLElement; bd: HTMLElement; head: HTMLElement | null }>> = {};
+  private till: 'owner' | 'tomas' | 'nobody' = 'owner';
+  private ownerAt: 'till' | 'corner' = 'till'; // where the owner stands when she is not walking
+  private idle!: { el: HTMLElement; bd: HTMLElement; sh: HTMLElement }; // the owner in the coffee corner
+  private staff: string[] = []; private staffSeen = false;
+  private unpacked = -1; private trips = 0; // Priya's boxes still to be carried in
   private base!: HTMLImageElement;
   private t = 0;
   private ownerOut = false;
@@ -163,9 +181,12 @@ export class ShopView {
     this.people = div('people', this.stage);
     this.garbG = div('decals', this.people); this.boxG = div('decals', this.people);
     const cp = this.makePerson('owner', CASHIER[0], CASHIER[1], true);
+    this.figs.owner = cp;
     this.cash = { el: cp.el, bd: cp.bd, head: cp.head, greet: 0, who: null };
     cp.el.style.zIndex = String(COUNTER_Z - 1);
     cp.bd.style.transformOrigin = '50% 100%';
+    this.idle = this.makePerson('owner', CORNER[0], CORNER[1]);
+    this.idle.el.style.zIndex = String(FACADE_Z - 5_000 + CORNER[1]); this.idle.el.classList.add('gone', 'corner');
     this.todM = div('tod m', this.stage); this.todS = div('tod s', this.stage);
     this.sign = div('namesign', this.stage); this.sign.style.display = 'none';
     this.door = div('doorsign', this.stage);
@@ -376,7 +397,12 @@ export class ShopView {
     }
     this.decals(o);
     this.look(o);
-    this.cash.el.classList.toggle('gone', !o.open || this.ownerOut);
+    this.staff = o.open ? o.staff ?? [] : [];
+    const n = o.unpacked ?? 0;
+    if (this.unpacked >= 0 && n > this.unpacked) this.trips = Math.min(4, this.trips + n - this.unpacked);
+    this.unpacked = n;
+    this.syncStaff();
+    this.figures();
   }
 
   private chipFor(i: number, sv: SpotView, o: ViewOpts, pid: string | null, f: number) {
@@ -447,9 +473,117 @@ export class ShopView {
   }
 
   // ---- people ----
+  // ---- employees in the shop ----
+  /** Show who is at the till and whether the owner stands in the coffee corner. */
+  private figures() {
+    const open = this.live.open, ownerIn = open && !this.ownerOut;
+    const at = this.till === 'tomas' ? 'tomas' : 'owner';
+    if (at === 'tomas' && !this.figs.tomas) { const f = this.makePerson('tomas', CASHIER[0], CASHIER[1], true); f.el.style.zIndex = String(COUNTER_Z - 1); f.bd.style.transformOrigin = '50% 100%'; this.figs.tomas = f; }
+    const f = this.figs[at]!;
+    if (this.cash.el !== f.el) { this.cash.el.classList.add('gone'); this.cash = { ...this.cash, el: f.el, bd: f.bd, head: f.head, greet: 0 }; }
+    f.el.classList.toggle('gone', !open || (at === 'owner' && !(ownerIn && this.ownerAt === 'till')));
+    this.idle.el.classList.toggle('gone', !(ownerIn && this.ownerAt === 'corner'));
+  }
+  /** The way from a stand (or the door, -1) to another stand along the floor. */
+  private floorWay(from: number, to: number): Pt[] {
+    const a = from >= 0 ? branchOf(from) : { k: 0, pts: [] as Pt[] }, b = to >= 0 ? branchOf(to) : { k: 0, pts: [] as Pt[] };
+    if (from >= 0 && to >= 0 && a.k === b.k && standGroup(SPOTS[from].name) === standGroup(SPOTS[to].name)) return [SPOTS[to].stand];
+    return [...rev(a.pts).slice(1), ...spineWalk(a.k, b.k), ...b.pts];
+  }
+  /** Free stands for an employee. Gus prefers floor in front of units that are not in use, so customers keep theirs; Priya goes to the stocked ones. */
+  private staffStand(id: string, not = -1): number {
+    const t = this.takenStands(), free = SPOTS.map((_, i) => i).filter((i) => i !== not && !t.spots.has(i) && !t.groups.has(standGroup(SPOTS[i].name)));
+    const like = free.filter((i) => (id === 'priya' ? i < this.shelvesN : i >= this.shelvesN));
+    const pool = like.length && (id === 'priya' || Math.random() < 0.6) ? like : free;
+    return pool.length ? pool[Math.floor(Math.random() * pool.length)] : -1;
+  }
+  /**
+   * Brings the picture in line with who works now. Employees come in from the street at opening and walk out at closing (or when they are let go);
+   * when the page opens they are already in the shop. While Tomás has the till the owner stands in the coffee corner; before he is there, and after he
+   * has gone, she is at the till herself.
+   */
+  private syncStaff() {
+    const first = !this.staffSeen; this.staffSeen = true;
+    if (!this.live.open) { // closing: the one at the till walks home, everybody on the floor leaves in step() as the customers do
+      if (this.till === 'tomas') this.tomasLeaves();
+      this.ownerAt = 'till'; this.trips = 0;
+      return;
+    }
+    for (const id of this.staff) {
+      if (this.walkers.some((w) => w.sprite === id) || (id === 'tomas' && this.till === 'tomas')) continue;
+      if (first) { // they were here before the page was opened
+        if (id === 'tomas') { this.till = 'tomas'; this.ownerAt = 'corner'; } else { const i = this.staffStand(id); if (i >= 0) { const w = this.makeStaff(id, SPOTS[i].stand); w.inside = true; w.spot = i; w.stay = 1 + Math.random() * 3; this.place(w, 0); } }
+      } else if (!this.streetBusy()) {
+        const w = this.makeStaff(id, STREET_START);
+        w.route = [{ p: PAVEMENT }, { p: DOOR_OUT, act: 'enter' }];
+        if (id === 'tomas') w.route.push(...nodes([...SPINE.slice(1), [447, 546], ...TILL_WAY]), { p: CASHIER, act: 'till' });
+        this.place(w, 0);
+      }
+    }
+    for (const w of this.walkers) if (w.stage === 'staff' && !this.staff.includes(w.sprite) && w.hold <= 0) this.staffLeaves(w);
+    if (this.till === 'tomas' && !this.staff.includes('tomas')) this.tomasLeaves();
+    const coming = this.walkers.some((w) => w.sprite === 'tomas' && w.stage === 'staff' && w.inside);
+    const want = this.till === 'tomas' || coming ? 'corner' : 'till';
+    if (this.ownerAt !== want && !this.ownerOut && !this.walkers.some((w) => w.sprite === 'tomas' && w.stage === 'out' && behindCounter(w.x, w.y))) this.ownerMoves(want);
+  }
+  private makeStaff(id: string, at: Pt): Walker {
+    const ws = WALKS[id], { el, bd, sh } = this.makePerson(id, at[0], at[1]);
+    const speed = (ws ? ws.cycleDist / ws.cycleSec : 38) * (id === 'priya' ? 1.3 : id === 'gus' ? 1 : 1.15); // Priya is fast, Gus takes his time
+    const w: Walker = { el, img: bd, sh, sprite: id, x: at[0], y: at[1], route: [], stage: 'staff', wait: 0, speed, bob: 0, inside: false, spot: -1, hold: 0, face: 1, moving: false, v: 0, ph: 0, ph0: Math.random() * 6, fs: 1, cyc: 0, stay: 0, tasks: 0 };
+    this.walkers.push(w);
+    return w;
+  }
+  private tomasLeaves() {
+    this.till = 'nobody'; this.figs.tomas?.el.classList.add('gone');
+    const w = this.makeStaff('tomas', CASHIER); w.inside = true; w.face = -1; w.fs = -1; w.stage = 'out';
+    w.route = [...nodes([...rev(TILL_WAY), [447, 546], ...spineWalk(3, 0)]), { p: DOOR_IN, act: 'leave' }];
+    this.place(w, 0);
+  }
+  /** Home time (closing, or let go): from wherever they are, along the floor and out. */
+  private staffLeaves(w: Walker) {
+    if (!w.inside) { w.stage = 'out'; w.spot = -1; w.route = [{ p: PAVEMENT }, { p: STREET_END, act: 'end' }]; return; }
+    if (w.route.length || w.spot < 0) { this.toExit(w); w.spot = -1; return; }
+    w.stage = 'out'; w.route = [...nodes(this.floorWay(w.spot, -1)), { p: DOOR_IN, act: 'leave' }]; w.spot = -1;
+  }
+  /** The next job. Gus goes round the shop and every fourth time takes a bag out; Priya carries a box in from the street for each delivery, else stands by a shelf. */
+  private nextJob(w: Walker) {
+    const from = w.spot, id = w.sprite, n = (w.tasks = (w.tasks ?? 0) + 1);
+    const to = this.staffStand(id, from);
+    w.wait = 0;
+    if (to < 0) { w.stay = 2; return; } // everything is taken: wait here a moment
+    const out = id === 'gus' ? n % 4 === 0 : this.trips > 0;
+    if (id === 'priya' && out) this.trips--;
+    w.route = out
+      ? [...nodes(this.floorWay(from, -1)), { p: DOOR_IN, act: 'leave' }, { p: id === 'gus' ? GARBAGE[1] : FETCH, pause: 0.9 }, { p: DOOR_OUT, act: 'enter' }, ...nodes(this.floorWay(-1, to).slice(1))]
+      : nodes(this.floorWay(from, to));
+    w.spot = to;
+    w.stay = id === 'gus' ? 3.5 + Math.random() * 3 : out ? 3 + Math.random() * 1.5 : 9 + Math.random() * 7;
+  }
+  /** The owner changes places between the till and the coffee corner. */
+  private ownerMoves(to: 'till' | 'corner') {
+    const way: Pt[] = [CORNER, ...CORNER_WAY, ...SPINE.slice(1), [447, 546], ...TILL_WAY, CASHIER];
+    this.ownerSets(to === 'till' ? nodes(way.slice(1)) : nodes(rev(way).slice(1)), () => { this.ownerAt = to; });
+  }
+  private ownerDone: (() => void) | null = null;
+  /** The owner leaves where she stands and walks `route`; the standing figure is hidden meanwhile. */
+  private ownerSets(route: Node[], done: (() => void) | null = null) {
+    const at = this.ownerAt === 'till' ? CASHIER : CORNER;
+    const pp = this.makePerson('owner', at[0], at[1], false, true);
+    route[route.length - 1] = { ...route[route.length - 1], act: 'end' };
+    const o: Walker = {
+      el: pp.el, img: pp.bd, sh: pp.sh, sprite: 'owner', x: at[0], y: at[1], route,
+      stage: 'owner', wait: 0, speed: OWNER_SPEED, bob: 0, inside: true, spot: -1, hold: 0, face: -1, moving: false, v: 0, ph: 0, ph0: 1, fs: -1, cyc: 0,
+    };
+    this.walkers.push(o);
+    this.ownerDone = done;
+    this.ownerOut = true; this.figures(); // the standing figure fades out as the walking owner fades in
+    pp.el.style.opacity = '0'; void pp.el.offsetWidth; pp.el.style.opacity = '1';
+    this.place(o, 0);
+  }
+
   private makePerson(sprite: string, x: number, y: number, split = false, sheet = false) {
     const el = div('pp', this.people);
-    const [w, h] = SPRITE[sprite];
+    const [w, h] = SPRITE[sprite] ?? [160, 415];
     const k = PERSON_H / SPRITE.owner[1];
     const W = w * k, H = h * k;
     const sh = div('sh', el);
@@ -460,7 +594,7 @@ export class ShopView {
     } else bd.style.cssText = `width:${px(W)};height:${px(H)};left:${px(-W / 2)};top:${px(-H)}`;
     const mk = (parent: HTMLElement, clip?: string) => {
       const img = document.createElement('img');
-      img.src = spriteUrl(sprite); img.alt = ''; img.draggable = false;
+      img.src = spriteUrl(sprite) ?? standIn(sprite); img.alt = ''; img.draggable = false;
       if (clip) img.style.clipPath = clip;
       parent.appendChild(img);
     };
@@ -479,7 +613,7 @@ export class ShopView {
   /** Looks nobody is wearing right now (walking in, browsing, queueing and walking out all count). */
   private freeLooks(): string[] { const used = new Set(this.walkers.map((w) => w.sprite)); return CUSTOMERS.filter((c) => !used.has(c)); }
   private spawn(queue = false, at?: { stand: number } | 'pay' | 'ask', look?: string, fromRush = false): Walker | null {
-    if (this.walkers.filter((w) => w.stage !== 'owner').length >= 8) return null;
+    if (this.walkers.filter((w) => w.stage !== 'owner' && !isStaff(w)).length >= 8) return null;
     if ((!at || at === 'ask') && !fromRush && this.streetBusy()) return null; // (somebody is just coming round the corner: wait a moment)
     const free = this.freeLooks();
     if (look ? !free.includes(look as (typeof CUSTOMERS)[number]) : !free.length) return null; // no repeat: the customer waits until a look is free
@@ -512,7 +646,7 @@ export class ShopView {
   /** Stands somebody is standing at or walking to, and the shelf groups they block. */
   private takenStands(): { spots: Set<number>; groups: Set<string> } {
     const spots = new Set<number>(), groups = new Set<string>();
-    for (const w of this.walkers) if (w.spot >= 0 && (w.stage === 'in' || w.stage === 'browse')) { spots.add(w.spot); groups.add(standGroup(SPOTS[w.spot].name)); }
+    for (const w of this.walkers) if (w.spot >= 0 && (w.stage === 'in' || w.stage === 'browse' || w.stage === 'staff')) { spots.add(w.spot); groups.add(standGroup(SPOTS[w.spot].name)); }
     return { spots, groups };
   }
   private freeStands(): number[] {
@@ -589,23 +723,16 @@ export class ShopView {
    */
   ownerWalk(kind: 'clean' | 'garbage' | 'unpack' | 'serve') {
     if (this.walkers.some((w) => w.stage === 'owner')) return;
-    const out: Pt[] = [[480, 394], [441, 408], [441, 452]]; // behind the counter, round its left end
+    const till = this.ownerAt === 'till';
+    const out: Pt[] = till ? [[480, 394], [441, 408], [441, 452]] : CORNER_WAY; // behind the counter, round its left end; or from the coffee corner to the front
     let there: Node[];
-    if (kind === 'clean') { const d = DIRT[Math.floor(Math.random() * Math.max(1, Math.min(DIRT.length, this.cache.dirt)))] ?? DIRT[0]; const q: Pt = [d[0] + 20, d[1] + 22]; there = [{ p: q, pause: 0.7 }]; }
-    else if (kind === 'unpack') { const b = BOXES[0]; there = [{ p: [470, 548] }, { p: [b[0] - 8, b[1] + 22], pause: 0.6 }]; }
-    else if (kind === 'garbage') there = [...nodes([SPINE[3], SPINE[2], SPINE[1], SPINE[0]]), { p: DOOR_IN, act: 'leave' }, { p: GARBAGE[1], pause: 0.5 }, { p: DOOR_OUT, act: 'enter' }, ...nodes([SPINE[1], SPINE[2], SPINE[3]])];
-    else there = [{ p: LINE(1), pause: 0.5 }];
-    const home: Node[] = [...rev(out).map((p) => ({ p })), { p: CASHIER, act: 'end' as const }];
-    const pp = this.makePerson('owner', CASHIER[0], CASHIER[1], false, true);
+    if (kind === 'clean') { const d = DIRT[Math.floor(Math.random() * Math.max(1, Math.min(DIRT.length, this.cache.dirt)))] ?? DIRT[0]; const q: Pt = [d[0] + 20, d[1] + 22]; there = [...(till ? [] : nodes(q[0] > 350 ? SPINE.slice(1, 3) : [])), { p: q, pause: 0.7 }]; }
+    else if (kind === 'unpack') { const b = BOXES[0]; there = [...(till ? [] : nodes(SPINE.slice(1))), { p: [470, 548] }, { p: [b[0] - 8, b[1] + 22], pause: 0.6 }]; }
+    else if (kind === 'garbage') there = [...(till ? nodes([SPINE[3], SPINE[2], SPINE[1], SPINE[0]]) : []), { p: DOOR_IN, act: 'leave' }, { p: GARBAGE[1], pause: 0.5 }, { p: DOOR_OUT, act: 'enter' }, ...(till ? nodes([SPINE[1], SPINE[2], SPINE[3]]) : [])];
+    else there = till ? [{ p: LINE(1), pause: 0.5 }] : [...nodes([...SPINE.slice(1), [447, 546], ...TILL_WAY.slice(0, 2)]), { p: HELP, pause: 5 }]; // Tomás has the till: she helps next to him
+    const home: Node[] = nodes([...rev(out), till ? CASHIER : CORNER]);
     const back = kind === 'garbage' ? [] : rev(there.map((n) => n.p)).slice(1).map((p) => ({ p })); // the way back (the door trip is a loop already)
-    const o: Walker = {
-      el: pp.el, img: pp.bd, sh: pp.sh, sprite: 'owner', x: CASHIER[0], y: CASHIER[1], route: [...nodes(out), ...there, ...back, ...home],
-      stage: 'owner', wait: 0, speed: OWNER_SPEED, bob: 0, inside: true, spot: -1, hold: 0, face: -1, moving: false, v: 0, ph: 0, ph0: 1, fs: -1, cyc: 0,
-    };
-    this.walkers.push(o);
-    this.ownerOut = true; this.cash.el.classList.add('gone'); // the cashier fades out as the walking owner fades in
-    pp.el.style.opacity = '0'; void pp.el.offsetWidth; pp.el.style.opacity = '1';
-    this.place(o, 0);
+    this.ownerSets([...nodes(out), ...there, ...back, ...home]);
   }
 
   /**
@@ -646,11 +773,14 @@ export class ShopView {
     void k;
     return true;
   }
-  /** After the shop is on screen: load the six walk sheets one by one. A sheet that fails to load is simply skipped (that person keeps the old motion). */
+  private sheetsAsked = new Set<string>();
+  /** After the shop is on screen: load the six customers' walk sheets one by one, and after that those of the employees. A sheet that fails to load is simply skipped (that person keeps the old motion). */
   private loadWalks() {
-    const names = Object.keys(WALKS);
+    const names: string[] = Object.keys(WALKS).filter((n) => (CUSTOMERS as readonly string[]).includes(n));
     const next = () => {
-      const n = names.shift(); if (!n) return;
+      const n = names.shift() ?? this.staff.find((id) => WALKS[id] && !this.sheetsAsked.has(id)); // (the customers first, then only the employees who work here)
+      if (!n) { setTimeout(next, 2000); return; }
+      this.sheetsAsked.add(n);
       const url = walkUrlOf(n); if (!url) { next(); return; }
       const img = new Image();
       img.onload = () => { img.decode().catch(() => {}).finally(() => { this.sheetImgs.set(n, img); this.walksReady.add(n); setTimeout(next, 120); }); };
@@ -660,7 +790,7 @@ export class ShopView {
     setTimeout(next, 2500); // (the shop is on screen and settled first)
   }
   private placeZ(w: Walker): number {
-    if (w.stage === 'owner' && w.inside && behindCounter(w.x, w.y)) return COUNTER_Z - 1;
+    if ((w.stage === 'owner' || w.sprite === 'tomas') && w.inside && behindCounter(w.x, w.y)) return COUNTER_Z - 1;
     if (!w.inside) return 100_000 + Math.round(w.y * 10);
     let z = FACADE_Z - 5_000 + Math.round(w.y);
     for (const o of OCCLUDERS) if (o.id !== 'facade' && o.id !== 'counter' && o.behind(w.x, w.y)) z = Math.min(z, o.z - 1000 + Math.round(w.y));
@@ -718,6 +848,7 @@ export class ShopView {
     }
     c.bd.style.transform = `translateY(${px(hop)}) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(3)},${sy.toFixed(3)})`;
     if (c.head) c.head.style.transform = `translateY(${px(headY)}) rotate(${headRot.toFixed(2)}deg)`;
+    if (this.ownerAt === 'corner') this.idle.bd.style.transform = `rotate(${(Math.sin(t * 0.5 + 2) * 0.7).toFixed(2)}deg) scale(${(1 - 0.005 * Math.sin(t * 1.7)).toFixed(3)},${(1 + 0.012 * Math.sin(t * 1.7)).toFixed(3)})`;
   }
 
   /**
@@ -748,7 +879,7 @@ export class ShopView {
 
   private step(dt: number) {
     this.t += dt;
-    if (!this.live.open) { this.rushWait = 0; for (const w of [...this.walkers]) { if (w.delay && w.delay > 0) { this.walkers.splice(this.walkers.indexOf(w), 1); w.el.remove(); } else if (w.stage !== 'out' && w.stage !== 'owner') this.toExit(w); } }
+    if (!this.live.open) { this.rushWait = 0; for (const w of [...this.walkers]) { if (w.delay && w.delay > 0) { this.walkers.splice(this.walkers.indexOf(w), 1); w.el.remove(); } else if (w.stage === 'staff') { if (w.hold <= 0) this.staffLeaves(w); } else if (w.stage !== 'out' && w.stage !== 'owner') this.toExit(w); } }
     else {
       if (this.rushWait > 0 && this.spawn(true)) this.rushWait--;
       this.spawnIn -= dt;
@@ -766,7 +897,7 @@ export class ShopView {
         if (w.hold <= 0) {
           const n = w.route.shift();
           if (n?.act === 'enter') { w.x = DOOR_IN[0]; w.y = DOOR_IN[1]; w.inside = true; }
-          else if (n?.act === 'leave') { w.x = DOOR_OUT[0]; w.y = DOOR_OUT[1]; w.inside = false; if (w.stage !== 'owner') w.route = [{ p: PAVEMENT }, { p: STREET_END, act: 'end' }]; }
+          else if (n?.act === 'leave') { w.x = DOOR_OUT[0]; w.y = DOOR_OUT[1]; w.inside = false; if (w.stage !== 'owner' && w.stage !== 'staff') w.route = [{ p: PAVEMENT }, { p: STREET_END, act: 'end' }]; }
           w.img.style.opacity = '1';
         }
         w.moving = false; w.yielding = false; w.v = 0; this.place(w, dt); continue;
@@ -802,14 +933,16 @@ export class ShopView {
           if (n.act === 'enter' || n.act === 'leave') { w.hold = 0.28; w.img.style.opacity = '0'; }
           else if (n.act === 'end') {
             this.walkers.splice(this.walkers.indexOf(w), 1);
-            if (w.stage === 'owner') { this.ownerOut = false; this.cash.el.classList.remove('gone'); w.el.style.opacity = '0'; const el = w.el; setTimeout(() => el.remove(), 450); } else w.el.remove();
+            if (w.stage === 'owner') { this.ownerOut = false; this.ownerDone?.(); this.ownerDone = null; this.figures(); w.el.style.opacity = '0'; const el = w.el; setTimeout(() => el.remove(), 450); } else w.el.remove();
             continue;
           }
+          else if (n.act === 'till') { this.walkers.splice(this.walkers.indexOf(w), 1); w.el.remove(); this.till = 'tomas'; this.figures(); this.cash.el.style.opacity = ''; continue; }
           else if (n.pause) { w.wait += dt; if (w.wait >= n.pause) { w.wait = 0; w.route.shift(); } }
           else w.route.shift();
         } else {
           w.wait += dt;
           if (w.stage === 'in') { w.stage = 'browse'; w.wait = 0; }
+          else if (w.stage === 'staff') { if (w.sprite !== 'tomas' && w.wait > (w.stay ?? 0)) this.nextJob(w); }
           else if (w.stage === 'browse' && w.wait > 2.6) { if (this.queueFree()) { w.wait = 0; this.toQueue(w); } else w.wait = 2; } // (the line is full: keep browsing)
           else if (w.stage === 'ask' && w.inside && this.asking !== w.sprite) this.releaseAsker(w);
           else if (w.stage === 'pay' && w.wait > 3) { w.wait = 0; this.toExit(w); }
@@ -818,6 +951,7 @@ export class ShopView {
       this.place(w, dt);
     }
     this.handleAsker();
+    this.syncStaff();
     this.animCashier(dt);
   }
 
@@ -859,6 +993,8 @@ function inQuad(q: Quad, x: number, y: number): boolean {
   }
   return !(neg && pos);
 }
+/** No picture for this person yet: a plain grey figure with the name on it (never somebody else's picture). */
+const standIn = (name: string) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 415"><g fill="#8b98ab" stroke="#4c586b" stroke-width="5"><path d="M56 220h20v190H50zM84 220h20l6 190H84z"/><rect x="38" y="82" width="84" height="160" rx="30"/><circle cx="80" cy="42" r="36"/></g><rect x="6" y="122" width="148" height="50" rx="12" fill="#1d2230"/><text x="80" y="158" font-family="sans-serif" font-weight="700" font-size="36" fill="#fff" text-anchor="middle">${name === 'tomas' ? 'Tomás' : name[0].toUpperCase() + name.slice(1)}</text></svg>`);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';

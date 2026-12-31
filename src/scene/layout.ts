@@ -104,6 +104,8 @@ export const PAVEMENT: Pt = [120, 696];
 /** Walking nodes on the shop floor, along the front wall. */
 export const PAY: Pt = [505, 490];
 export const CASHIER: Pt = [514, 410];
+/** Where the owner stands while an employee has the till: by the coffee machines, out of the walking lanes. */
+export const CORNER: Pt = [206, 412];
 /** Person height in art units (about 9.5% of the picture height). */
 export const PERSON_H = 86;
 

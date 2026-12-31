@@ -117,6 +117,7 @@ function updateScene() {
     shelves: state.shelves, plan: state.plan, fill, dirt: state.dirt, garbage: state.garbage, boxes, shopName: state.shopName ?? 'Corner Shop', hour: new Date(t).getHours() + new Date(t).getMinutes() / 60, open: isOpenHour(t),
     perHour: isOpenHour(t) ? expectedCustomers(state, t, 'present', false) : 0,
     asking: state.questions.length ? askerLook() : null,
+    staff: STAFF.filter((r) => onShift(state, r.id, t)).map((r) => r.id), unpacked: member(state, 'priya')?.done.unpacked ?? 0,
   });
 }
 
