@@ -8,7 +8,7 @@ const URL = process.argv[2] ?? 'http://localhost:5199/supermarket-game/';
 const browser = await chromium.launch();
 const mk = async (block) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
-  const reqs = []; if (block) await ctx.route('**/*-walk.webp*', (r) => r.abort());
+  const reqs = []; if (block) await ctx.route(/-walk[^/]*\.webp/, (r) => (r.request().resourceType() === 'image' && !/owner-walk/.test(r.request().url()) ? r.abort() : r.continue())); // (the pictures only: the dev server also loads each file as a module)
   const page = await ctx.newPage(); const errors = [];
   page.on('request', (r) => reqs.push(r.url()));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); }); page.on('pageerror', (e) => errors.push(e.message));
@@ -25,8 +25,9 @@ const mk = async (block) => {
   const ready = await page.evaluate(() => window.__shop.scene.walksReady.size);
   check('all six sheets load after the shop is shown', ready === 6, String(ready));
   await page.evaluate(() => { const h = window.__shop; h.state.questions = []; h.refresh(); const s = h.scene; s.walkers.forEach((w) => w.el.remove()); s.walkers.length = 0; });
+  // (okafor is spawned first: haddad picks a free stand at random)
   // a customer walks in: frames change; the standing one (browsing) does not change and shows its standing picture
-  await page.evaluate(() => { const s = window.__shop.scene; s.spawn(false, undefined, 'haddad'); s.spawn(false, { stand: 2 }, 'okafor'); });
+  await page.evaluate(() => { const s = window.__shop.scene; s.spawn(false, { stand: 2 }, 'okafor'); s.spawn(false, undefined, 'haddad'); });
   const frames = new Set(); let standing = new Set(), standImg = 'none', walkImg = 'none';
   for (let i = 0; i < 150; i++) {
     await page.waitForTimeout(100);

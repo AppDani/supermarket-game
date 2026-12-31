@@ -57,6 +57,9 @@ interface Walker {
   wait: number; speed: number; bob: number; inside: boolean; spot: number; hold: number; face: 1 | -1; moving: boolean;
   v: number; ph: number; ph0: number; fs: number; // current speed, step phase, personal phase, smooth facing (-1..1)
   cyc?: number; // walking with real frames: position in the walk cycle (in cycles)
+  idleT?: number; // how long a walking customer has been (nearly) still
+  delay?: number; // a rush customer who has not come round the corner yet (hidden, drawn nowhere)
+  hx?: number; hy?: number; yielding?: boolean; yieldT?: number; noYield?: number; // heading, and keeping a gap to the person ahead
   wk?: HTMLElement; walking?: boolean; // a customer's walk layer (made once the sheet is loaded); true while it, not the standing picture, is shown
 }
 
@@ -82,6 +85,8 @@ const spineWalk = (a: number, b: number): Pt[] => (a <= b ? SPINE.slice(a, b + 1
 
 const DIRT: Pt[] = [[300, 490], [236, 452], [188, 436], [372, 530], [330, 512], [455, 520], [492, 508], [264, 440]];
 const GARBAGE: Pt[] = [[130, 678], [146, 686], [114, 686], [138, 696], [122, 702], [158, 694]];
+/** People going the same way keep at least this far apart (art units); the one behind slows down or waits a moment. */
+export const FOLLOW_GAP = 40;
 /** The owner's walking speed: a walk cycle (two steps) takes about 1.2 s, and the feet cover the floor at the speed she moves. */
 const OWNER_SPEED = speedForCycle(1.2);
 const BOXES: Pt[] = [[520, 520], [544, 512], [532, 536], [556, 526], [520, 504], [544, 496], [566, 512], [508, 534]];
@@ -106,6 +111,7 @@ export class ShopView {
   private spawnIn = 3;
   /** Customers whose walk sheet has loaded (they walk with real frames; everybody else keeps the old bounce until theirs is ready). */
   walksReady = new Set<string>();
+  private sheetImgs = new Map<string, HTMLImageElement>(); // the loaded sheets are kept, so the browser keeps them decoded and a new walker's layer never fetches again
   private asking: string | null = null;
   private rushWait = 0; // rush customers still waiting for a free look
   private last = performance.now();
@@ -468,10 +474,13 @@ export class ShopView {
     return { el, bd, head, sh };
   }
 
+  /** Somebody is still at the spot where people come round the corner (nobody is put on top of them). */
+  private streetBusy(self?: Walker): boolean { return this.walkers.some((w) => w !== self && !(w.delay && w.delay > 0) && !w.inside && dist([w.x, w.y], STREET_START) < FOLLOW_GAP); }
   /** Looks nobody is wearing right now (walking in, browsing, queueing and walking out all count). */
   private freeLooks(): string[] { const used = new Set(this.walkers.map((w) => w.sprite)); return CUSTOMERS.filter((c) => !used.has(c)); }
-  private spawn(queue = false, at?: { stand: number } | 'pay' | 'ask', look?: string): Walker | null {
+  private spawn(queue = false, at?: { stand: number } | 'pay' | 'ask', look?: string, fromRush = false): Walker | null {
     if (this.walkers.filter((w) => w.stage !== 'owner').length >= 8) return null;
+    if ((!at || at === 'ask') && !fromRush && this.streetBusy()) return null; // (somebody is just coming round the corner: wait a moment)
     const free = this.freeLooks();
     if (look ? !free.includes(look as (typeof CUSTOMERS)[number]) : !free.length) return null; // no repeat: the customer waits until a look is free
     // one person per stand and a queue of at most QUEUE_MAX: whoever finds no room waits outside (nothing is drawn)
@@ -562,7 +571,12 @@ export class ShopView {
     this.toExit(w);
     w.route = [...nodes(rev(ASK_WAY)), ...w.route];
   }
-  rush(n: number) { if (!this.live.open) return; for (let i = 0; i < n; i++) { const w = this.spawn(true); if (w) { w.x = STREET_START[0] - i * 46; this.place(w, 0); } else this.rushWait++; } }
+  rush(n: number) { if (!this.live.open) return; let at = 0;
+    for (let i = 0; i < n; i++) { // one after another, with an uneven gap (the first one comes straight away)
+      const w = this.spawn(true, undefined, undefined, true);
+      if (w) { if (i > 0) at += 1.5 + Math.random() * 1.9; w.delay = at + 0.01; w.el.style.visibility = 'hidden'; } else this.rushWait++;
+    }
+  }
   seedCustomers(n: number) {
     const picks = [3, 2, 5, 0, 6, 8];
     for (let i = 0; i < n; i++) { const s = picks[i % picks.length]; if (s < Math.max(1, this.shelvesN)) this.spawn(false, { stand: s }); }
@@ -608,12 +622,13 @@ export class ShopView {
       w.wk.style.cssText = `display:none;width:${px(sh.w * kk)};height:${px(sh.h * kk)};left:${px(-sh.anchorX * kk)};top:${px(-sh.anchorY * kk)};transform-origin:${px(sh.anchorX * kk)} ${px(sh.anchorY * kk)};background-image:url(${walkUrlOf(w.sprite)});background-size:${px(sh.w * sh.frames * kk)} ${px(sh.h * kk)}`;
     }
     const kk = PERSON_H / SPRITE.owner[1] / sh.q, calm = sh.calm / sh.frames;
-    const moving = w.v > 8;
+    const moving = w.walking ? w.v > 4 : w.v > 9; // (a little hysteresis: no flicker between the two pictures)
+    w.idleT = moving ? 0 : (w.idleT ?? 0) + dt;
     if (moving && !w.walking) { w.walking = true; w.cyc = calm; } // set off from the standing pose
     if (!moving && w.walking) { // coming to a stop: let the step finish (about one step at most), then the standing picture
       const rest = ((calm - (w.cyc ?? 0)) % 1 + 1) % 1, adv = Math.min(rest, dt / sh.cycleSec * 1.4);
       w.cyc = (w.cyc ?? 0) + adv;
-      if (rest - adv < 0.02) { w.walking = false; w.cyc = calm; }
+      if (rest - adv < 0.02) { w.cyc = calm; if (w.idleT > (w.yielding ? 1.2 : 0.9)) w.walking = false; } // (stands on the calm frame a moment first: a line that shuffles forward does not flick between the pictures)
     }
     const f = w.walking ? frameAt(w.cyc ?? 0, sh.frames) : -1;
     w.wk.style.display = w.walking ? '' : 'none';
@@ -638,7 +653,7 @@ export class ShopView {
       const n = names.shift(); if (!n) return;
       const url = walkUrlOf(n); if (!url) { next(); return; }
       const img = new Image();
-      img.onload = () => { img.decode().catch(() => {}).finally(() => { this.walksReady.add(n); setTimeout(next, 120); }); };
+      img.onload = () => { img.decode().catch(() => {}).finally(() => { this.sheetImgs.set(n, img); this.walksReady.add(n); setTimeout(next, 120); }); };
       img.onerror = () => setTimeout(next, 120);
       img.src = url;
     };
@@ -705,9 +720,35 @@ export class ShopView {
     if (c.head) c.head.style.transform = `translateY(${px(headY)}) rotate(${headRot.toFixed(2)}deg)`;
   }
 
+  /**
+   * Top speed that keeps a clear gap to whoever is ahead on the same way (within a lane's width, heading much the same way, moving or waiting themselves).
+   * People coming the other way are ignored: they pass each other. The owner never gives way, so her trips are no slower; a person who has been held for
+   * 3 s ignores the rule for a moment, so two people can never wait for each other.
+   */
+  private gapCap(w: Walker, dt: number): number {
+    if (w.stage === 'owner') return Infinity;
+    if (w.noYield && w.noYield > 0) { w.noYield -= dt; return Infinity; }
+    const hx = w.hx ?? 0, hy = w.hy ?? 0, me = this.walkers.indexOf(w);
+    let cap = Infinity;
+    for (let i = 0; i < this.walkers.length; i++) {
+      const o = this.walkers[i];
+      if (o === w || (o.delay && o.delay > 0)) continue;
+      if (!(o.v > 8 || o.yielding || (o.route.length > 0 && o.stage !== 'owner' && o.hold >= 0))) continue; // (people standing at a stand, in the line or at the till are not "ahead"; people just setting off or at the door are)
+      const rx = o.x - w.x, ry = o.y - w.y, proj = rx * hx + ry * hy;
+      if (proj > FOLLOW_GAP + 40 || proj < -2) continue;
+      if (Math.abs(-rx * hy + ry * hx) > 34) continue;
+      const dot = (o.hx ?? 0) * hx + (o.hy ?? 0) * hy;
+      if (dot < 0.5 || rx * (o.hx ?? 0) + ry * (o.hy ?? 0) <= 0) continue; // (I must be behind them along their way as well: then two people can never both wait for each other)
+      if (proj < 0.5 && i > me) continue; // (a tie: the one who came first is ahead)
+      cap = Math.min(cap, Math.max(0, o.v * dot + (proj - FOLLOW_GAP) * 2));
+    }
+    if (cap < 12) { w.yieldT = (w.yieldT ?? 0) + dt; if (w.yieldT > 3) { w.yieldT = 0; w.noYield = 1.5; } } else w.yieldT = 0;
+    return cap;
+  }
+
   private step(dt: number) {
     this.t += dt;
-    if (!this.live.open) { this.rushWait = 0; for (const w of this.walkers) if (w.stage !== 'out' && w.stage !== 'owner') this.toExit(w); }
+    if (!this.live.open) { this.rushWait = 0; for (const w of [...this.walkers]) { if (w.delay && w.delay > 0) { this.walkers.splice(this.walkers.indexOf(w), 1); w.el.remove(); } else if (w.stage !== 'out' && w.stage !== 'owner') this.toExit(w); } }
     else {
       if (this.rushWait > 0 && this.spawn(true)) this.rushWait--;
       this.spawnIn -= dt;
@@ -717,7 +758,9 @@ export class ShopView {
       }
     }
     const line = this.walkers.filter((w) => w.stage === 'queue' || w.stage === 'pay');
+    for (const w of this.walkers) { const p = w.route[0]?.p; if (p) { const d = dist(p, [w.x, w.y]); if (d > 1.5) { w.hx = (p[0] - w.x) / d; w.hy = (p[1] - w.y) / d; } } } // (everybody's heading, so the one behind can see who is ahead from the first step)
     for (const w of [...this.walkers]) {
+      if (w.delay && w.delay > 0) { w.delay -= dt; if (w.delay <= 0) { if (this.streetBusy(w)) w.delay = 0.15; else { w.delay = 0; w.el.style.visibility = ''; } } if (w.delay > 0) continue; }
       if (w.hold > 0) {
         w.hold -= dt;
         if (w.hold <= 0) {
@@ -726,7 +769,7 @@ export class ShopView {
           else if (n?.act === 'leave') { w.x = DOOR_OUT[0]; w.y = DOOR_OUT[1]; w.inside = false; if (w.stage !== 'owner') w.route = [{ p: PAVEMENT }, { p: STREET_END, act: 'end' }]; }
           w.img.style.opacity = '1';
         }
-        w.moving = false; w.v = 0; this.place(w, dt); continue;
+        w.moving = false; w.yielding = false; w.v = 0; this.place(w, dt); continue;
       }
       let target: Pt | null = w.route[0]?.p ?? null;
       if (!target && (w.stage === 'queue' || w.stage === 'pay')) {
@@ -738,17 +781,22 @@ export class ShopView {
       if (target && d > 1.5) {
         // ease in and out: speed builds up from rest and falls off when the last stop is near
         const last = w.route.length <= 1;
-        const vt = last ? Math.min(w.speed, Math.sqrt(2 * 120 * d) + 4) : w.speed;
-        w.v += Math.max(-170 * dt, Math.min(110 * dt, vt - w.v));
-        const mv = Math.min(d, Math.max(2, w.v) * dt);
+        let vt = last ? Math.min(w.speed, Math.sqrt(2 * 120 * d) + 4) : w.speed;
         const dx = target[0] - w.x, dy = target[1] - w.y;
+        w.hx = dx / d; w.hy = dy / d;
+        const cap = this.gapCap(w, dt);
+        const wait = cap < 12; // too close behind somebody going the same way: stand a moment until the gap is back
+        if (cap < vt) vt = wait ? 0 : cap;
+        w.yielding = wait;
+        w.v += Math.max(-170 * dt, Math.min(110 * dt, vt - w.v));
+        const mv = Math.min(d, (wait ? w.v : Math.max(2, w.v)) * dt);
         w.x += (dx / d) * mv; w.y += (dy / d) * mv;
         if (w.cyc !== undefined) w.cyc += phaseStep(mv, Math.max(0.86, Math.min(1.16, 0.92 + (w.y - 420) / 1500)), WALKS[w.sprite]?.cycleDist);
         if (Math.abs(dx) > 0.6) w.face = dx < 0 ? -1 : 1;
         w.ph += dt * w.v * 0.135;
-        w.moving = true;
+        w.moving = mv > 0.01;
       } else {
-        w.moving = false; w.v = Math.max(0, w.v - 220 * dt);
+        w.moving = false; w.yielding = false; w.v = Math.max(0, w.v - 220 * dt);
         const n = w.route[0];
         if (n) {
           if (n.act === 'enter' || n.act === 'leave') { w.hold = 0.28; w.img.style.opacity = '0'; }

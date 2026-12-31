@@ -23,7 +23,7 @@ const r = await page.evaluate(() => {
   const domLooks = () => [...document.querySelectorAll('.stage .pp img')].map((i) => /people\/([a-z]+)/.exec(i.src)?.[1]).filter((n) => n && n !== 'owner');
   const still = new Map(); const known = new Set(); let t = 0, lastMove = 0;
   const run = (secs, each) => { for (let i = 0; i < secs * 10; i++) { sc.step(0.1); t += 0.1;
-    const ws = sc.walkers.filter((w) => w.stage !== 'owner'); const l = ws.map((w) => w.sprite); out.max = Math.max(out.max, l.length); l.forEach((x) => out.seen.add(x));
+    const ws = sc.walkers.filter((w) => w.stage !== 'owner' && !(w.delay > 0)); const l = ws.map((w) => w.sprite); out.max = Math.max(out.max, l.length); l.forEach((x) => out.seen.add(x));
     if (new Set(l).size !== l.length) out.dup++; const d = domLooks(); if (new Set(d).size !== d.length) out.dupDom++;
     for (const w of ws) { if (!known.has(w)) { known.add(w); out.entered++; } still.set(w, w.moving || w.hold > 0 ? 0 : (still.get(w) ?? 0) + 0.1); if (w.moving) lastMove = t; }
     for (const w of [...known]) if (!sc.walkers.includes(w)) { known.delete(w); still.delete(w); out.left++; }
@@ -54,7 +54,7 @@ const r = await page.evaluate(() => {
 console.log(JSON.stringify(r));
 check('a busy hour reached every look (customers really crowded)', r.max >= 5, String(r.max));
 check('no look is drawn twice at any step', r.dup === 0 && r.dupDom === 0, `walkers ${r.dup} dom ${r.dupDom}`);
-check('customers waiting for a look do appear later', r.rushLeft >= 0 && r.rushLeft <= 8, String(r.rushLeft));
+check('customers waiting for a look do appear later', r.rushLeft >= 0 && r.rushLeft <= 12, String(r.rushLeft));
 check('the person asking is drawn at every step of the question', r.askSteps > 0 && r.askMiss === 0, `${r.askMiss}/${r.askSteps}`);
 check('the asker matches the portrait on the card', r.askMismatch === 0, `${r.askMismatch}/${r.askSteps}`);
 check('the asker never holds the till or a place in line', r.askInLine === 0 && r.askerAt && r.askerAt[2] === 'ask', `${r.askInLine} steps in line, now ${JSON.stringify(r.askerAt)}`);
