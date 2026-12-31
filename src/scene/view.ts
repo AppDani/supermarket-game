@@ -21,6 +21,7 @@ export interface ViewOpts {
   plan: (string | null)[]; // what will be there from 07:00 (also one per owned spot)
   fill: number[]; // 0..1 stock level of each shelf spot
   dirt: number; garbage: number; boxes: number; hour: number; open: boolean; perHour: number; shopName?: string;
+  asking?: string | null; // the look of the customer who is asking the player a question (must be one of the people drawn)
 }
 
 const div = (cls: string, parent?: HTMLElement) => { const e = document.createElement('div'); e.className = cls; parent?.appendChild(e); return e; };
@@ -98,6 +99,8 @@ export class ShopView {
   private cache = { dirt: -1, garbage: -1, boxes: -1, name: '', open: null as boolean | null, hour: -1 };
   private inset = 70;
   private spawnIn = 3;
+  private asking: string | null = null;
+  private rushWait = 0; // rush customers still waiting for a free look
   private last = performance.now();
   private owned = 10; private shelvesN = 10;
   private lastOpts: ViewOpts | null = null;
@@ -345,6 +348,7 @@ export class ShopView {
   update(o: ViewOpts) {
     this.lastOpts = o;
     this.live = { open: o.open, perHour: o.perHour };
+    this.asking = o.open ? o.asking ?? null : null;
     this.owned = o.plan.length; this.shelvesN = o.shelves.length;
     for (const [i, sv] of this.spots.entries()) {
       const pid = o.shelves[i] ?? null, f = o.fill[i] ?? 0;
@@ -456,11 +460,13 @@ export class ShopView {
     return { el, bd, head, sh };
   }
 
-  private spawn(queue = false, at?: { stand: number } | 'pay'): Walker | null {
+  /** Looks nobody is wearing right now (walking in, browsing, queueing and walking out all count). */
+  private freeLooks(): string[] { const used = new Set(this.walkers.map((w) => w.sprite)); return CUSTOMERS.filter((c) => !used.has(c)); }
+  private spawn(queue = false, at?: { stand: number } | 'pay', look?: string): Walker | null {
     if (this.walkers.filter((w) => w.stage !== 'owner').length >= 8) return null;
-    const used = new Set(this.walkers.map((w) => w.sprite));
-    const free = CUSTOMERS.filter((c) => !used.has(c));
-    const sprite = free[Math.floor(Math.random() * free.length)] ?? CUSTOMERS[Math.floor(Math.random() * CUSTOMERS.length)];
+    const free = this.freeLooks();
+    if (look ? !free.includes(look as (typeof CUSTOMERS)[number]) : !free.length) return null; // no repeat: the customer waits until a look is free
+    const sprite = look ?? free[Math.floor(Math.random() * free.length)];
     const speed = 34 + Math.random() * 22;
     const w = {
       sprite, x: STREET_START[0], y: STREET_START[1], route: [] as Node[], stage: 'in', wait: 0, speed, bob: 0, inside: false, spot: -1, hold: 0, face: 1, moving: false,
@@ -503,7 +509,7 @@ export class ShopView {
     const first: Pt[] = atPay ? [[512, 520], [470, 548]] : [];
     w.route = [...nodes(first), ...nodes(spineWalk(k, 0)), { p: DOOR_IN, act: 'leave' }];
   }
-  rush(n: number) { if (!this.live.open) return; for (let i = 0; i < n; i++) { const w = this.spawn(true); if (w) { w.x = STREET_START[0] - i * 46; this.place(w, 0); } } }
+  rush(n: number) { if (!this.live.open) return; for (let i = 0; i < n; i++) { const w = this.spawn(true); if (w) { w.x = STREET_START[0] - i * 46; this.place(w, 0); } else this.rushWait++; } }
   seedCustomers(n: number) {
     const picks = [3, 2, 5, 0, 6, 8];
     for (let i = 0; i < n; i++) { const s = picks[i % picks.length]; if (s < Math.max(1, this.shelvesN)) this.spawn(false, { stand: s }); }
@@ -599,11 +605,11 @@ export class ShopView {
     this.t += dt;
     if (!this.live.open) { for (const w of this.walkers) if (w.stage !== 'out' && w.stage !== 'owner') this.toExit(w); }
     else {
+      if (this.rushWait > 0 && this.spawn(true)) this.rushWait--;
       this.spawnIn -= dt;
       if (this.spawnIn <= 0) {
-        this.spawn();
-        const per = Math.max(2, this.live.perHour);
-        this.spawnIn = Math.max(3, 40 / per) * (0.7 + Math.random() * 0.6);
+        if (this.spawn()) { const per = Math.max(2, this.live.perHour); this.spawnIn = Math.max(3, 40 / per) * (0.7 + Math.random() * 0.6); }
+        else this.spawnIn = 0.6; // every look is in the shop: the next customer waits until one is free
       }
     }
     const line = this.walkers.filter((w) => w.stage === 'queue' || w.stage === 'pay');
@@ -652,12 +658,13 @@ export class ShopView {
         } else {
           w.wait += dt;
           if (w.stage === 'in') { w.stage = 'browse'; w.wait = 0; }
-          else if (w.stage === 'browse' && w.wait > 2.6) { w.wait = 0; this.toQueue(w); }
-          else if (w.stage === 'pay' && w.wait > 3) { w.wait = 0; this.toExit(w); }
+          else if (w.stage === 'browse' && w.wait > 2.6 && w.sprite !== this.asking) { w.wait = 0; this.toQueue(w); }
+          else if (w.stage === 'pay' && w.wait > 3 && w.sprite !== this.asking) { w.wait = 0; this.toExit(w); }
         }
       }
       this.place(w, dt);
     }
+    if (this.live.open && this.asking && !this.walkers.some((w) => w.sprite === this.asking)) this.spawn(false, undefined, this.asking); // the one who asks is always somebody on screen
     this.animCashier(dt);
   }
 

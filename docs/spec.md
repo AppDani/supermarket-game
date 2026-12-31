@@ -228,3 +228,6 @@ Step 1 only: the tiny shop, alone, with 8 products, as a fixed painted picture (
 
 ## Cover shapes follow the painted objects (v14)
 A person is hidden only by painted pixels of an object really in front of them. The long shelf, island and counter cover shapes are outlines traced on the painted silhouettes (`LONG_SHELF_OUTLINE`, `ISLAND_OUTLINE`, `COUNTER_OUTLINE`), not generous quads; their stock layers are clipped to the same outlines (whole copies stay under everybody for wall displays). The counter outline's top edge sits on the real back edge of the counter top so the cashier's body reaches it with no wall showing. The owner leaves the till along the corridor between island and counter (x 441). Checks: `tests/occluders.test.ts` (labelled floor/wall/object points) and `e2e/legs.mjs` (samples all people on all trips with real hit-testing).
+
+## One look, one person (v15)
+Customer looks (6) are drawn at most once at a time, walking in, browsing, queueing and walking out included. A customer who finds every look taken waits (drawing only) until one is free; rush customers wait in a counter. The person asking a question is always one of those drawn, and has the look of the portrait on the card (`ViewOpts.asking`). The scene never feeds back into the sim. Check: `e2e/looks.mjs`.

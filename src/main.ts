@@ -112,6 +112,7 @@ function updateScene() {
   scene.update({
     shelves: state.shelves, plan: state.plan, fill, dirt: state.dirt, garbage: state.garbage, boxes, shopName: state.shopName ?? 'Corner Shop', hour: new Date(t).getHours() + new Date(t).getMinutes() / 60, open: isOpenHour(t),
     perHour: isOpenHour(t) ? expectedCustomers(state, t, 'present', false) : 0,
+    asking: state.questions.length ? askerLook() : null,
   });
 }
 
@@ -137,6 +138,8 @@ const portrait = (who: string) => {
   if (!f) { f = FACE_ORDER.find((x) => !Object.values(FACE_OF).includes(x)) ?? FACE_ORDER[Object.keys(FACE_OF).length % FACE_ORDER.length]; FACE_OF[who] = f; }
   return `<img class="portrait" alt="${who}" src="${faceUrl(f)}">`;
 };
+/** The look (sprite name) of the customer whose question is on the card: the same face as the portrait. */
+const askerLook = () => { const v = describe(state, state.questions[0]); portrait(v.who); return FACE_OF[v.who] ?? null; };
 const ownerPortrait = `<img class="portrait small" alt="You, the owner" src="${ownerImg}">`;
 function renderHud() {
   const t = now();
