@@ -4,6 +4,8 @@ import emptyUrl from '../art/shop-empty.webp';
 import fullUrl from '../art/shop-full.webp';
 import emptyHiUrl from '../art/shop-empty-hi.webp';
 import fullHiUrl from '../art/shop-full-hi.webp';
+import walkUrl from '../art/owner-walk.webp';
+import { frameAt, OWNER_WALK, phaseStep, speedForCycle } from './walkcycle';
 import { camToGeo, clampCam, homeCam, panBy, toArt, zoomAt, ZOOM_MAX, type Cam, type CamView, type Geo } from './camera';
 import { productIcon } from '../ui/icons';
 import {
@@ -51,6 +53,7 @@ interface Walker {
   el: HTMLElement; img: HTMLElement; sh: HTMLElement; sprite: string; x: number; y: number; route: Node[]; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out' | 'owner';
   wait: number; speed: number; bob: number; inside: boolean; spot: number; hold: number; face: 1 | -1; moving: boolean;
   v: number; ph: number; ph0: number; fs: number; // current speed, step phase, personal phase, smooth facing (-1..1)
+  cyc?: number; // the owner walking with real frames: position in the walk cycle (in cycles)
 }
 
 // walking nodes on the floor, along the front wall; stands hang off them
@@ -73,6 +76,8 @@ const spineWalk = (a: number, b: number): Pt[] => (a <= b ? SPINE.slice(a, b + 1
 
 const DIRT: Pt[] = [[300, 490], [236, 452], [188, 436], [372, 530], [330, 512], [455, 520], [492, 508], [264, 440]];
 const GARBAGE: Pt[] = [[130, 678], [146, 686], [114, 686], [138, 696], [122, 702], [158, 694]];
+/** The owner's walking speed: a walk cycle (two steps) takes about 1.2 s, and the feet cover the floor at the speed she moves. */
+const OWNER_SPEED = speedForCycle(1.2);
 const BOXES: Pt[] = [[520, 520], [544, 512], [532, 536], [556, 526], [520, 504], [544, 496], [566, 512], [508, 534]];
 
 export class ShopView {
@@ -85,6 +90,7 @@ export class ShopView {
   private cash!: { el: HTMLElement; bd: HTMLElement; head: HTMLElement | null; greet: number; who: Walker | null };
   private base!: HTMLImageElement;
   private t = 0;
+  private ownerOut = false;
   private dirtG: HTMLElement; private garbG: HTMLElement; private boxG: HTMLElement;
   private todM: HTMLElement; private todS: HTMLElement;
   private sign: HTMLElement; private door: HTMLElement;
@@ -198,6 +204,8 @@ export class ShopView {
   /** Back to the fit (used by double tap and tests). */
   resetView(animate = true) { this.goTo(homeCam(this.view), animate); }
   setZoom(z: number, fx?: number, fy?: number) { const r = this.host.getBoundingClientRect(); this.goTo(zoomAt(this.cam, this.view, z / this.cam.z, fx ?? this.view.W / 2, (fy ?? (this.view.top + this.view.bottom) / 2)), false); void r; }
+  /** Where the owner is while she walks a chore (art units), or null when she is at the till. */
+  ownerPos(): { x: number; y: number } | null { const o = this.walkers.find((w) => w.stage === 'owner'); return o ? { x: o.x, y: o.y } : null; }
   /** Centre the free window on an art point at zoom z (also used by tests and screenshots). */
   focusArt(ax: number, ay: number, z: number) { this.goTo({ z, cx: ax, cy: ay }, false); }
   panPx(dx: number, dy: number) { this.cam = panBy(this.cam, this.view, dx, dy); this.apply(); this.moved(); }
@@ -333,7 +341,7 @@ export class ShopView {
     }
     this.decals(o);
     this.look(o);
-    this.cash.el.classList.toggle('gone', !o.open);
+    this.cash.el.classList.toggle('gone', !o.open || this.ownerOut);
   }
 
   private chipFor(i: number, sv: SpotView, o: ViewOpts, pid: string | null, f: number) {
@@ -404,14 +412,17 @@ export class ShopView {
   }
 
   // ---- people ----
-  private makePerson(sprite: string, x: number, y: number, split = false) {
+  private makePerson(sprite: string, x: number, y: number, split = false, sheet = false) {
     const el = div('pp', this.people);
     const [w, h] = SPRITE[sprite];
     const k = PERSON_H / SPRITE.owner[1];
     const W = w * k, H = h * k;
     const sh = div('sh', el);
-    const bd = div('bd', el);
-    bd.style.cssText = `width:${px(W)};height:${px(H)};left:${px(-W / 2)};top:${px(-H)}`;
+    const bd = div(sheet ? 'bd wk' : 'bd', el);
+    if (sheet) { // the owner's walk frames: one frame of the sheet is shown at a time, feet anchored on the ground point
+      const kk = PERSON_H / OWNER_WALK.personH, o = OWNER_WALK;
+      bd.style.cssText = `width:${px(o.w * kk)};height:${px(o.h * kk)};left:${px(-o.anchorX * kk)};top:${px(-o.anchorY * kk)};transform-origin:${px(o.anchorX * kk)} ${px(o.anchorY * kk)};background-image:url(${walkUrl});background-size:${px(o.w * o.frames * kk)} ${px(o.h * kk)}`;
+    } else bd.style.cssText = `width:${px(W)};height:${px(H)};left:${px(-W / 2)};top:${px(-H)}`;
     const mk = (parent: HTMLElement, clip?: string) => {
       const img = document.createElement('img');
       img.src = spriteUrl(sprite); img.alt = ''; img.draggable = false;
@@ -423,7 +434,7 @@ export class ShopView {
       mk(bd, 'inset(26% 0 0 0)');
       head = div('hd', bd);
       mk(head, 'inset(0 0 71% 0)');
-    } else mk(bd);
+    } else if (!sheet) mk(bd);
     el.style.transform = `translate(${x}px,${y}px)`;
     return { el, bd, head, sh };
   }
@@ -495,14 +506,15 @@ export class ShopView {
     else if (kind === 'garbage') there = [...nodes([SPINE[3], SPINE[2], SPINE[1], SPINE[0]]), { p: DOOR_IN, act: 'leave' }, { p: GARBAGE[1], pause: 0.5 }, { p: DOOR_OUT, act: 'enter' }, ...nodes([SPINE[1], SPINE[2], SPINE[3]])];
     else there = [{ p: LINE(1), pause: 0.5 }];
     const home: Node[] = [...rev(out).map((p) => ({ p })), { p: CASHIER, act: 'end' as const }];
-    const pp = this.makePerson('owner', CASHIER[0], CASHIER[1]);
+    const pp = this.makePerson('owner', CASHIER[0], CASHIER[1], false, true);
     const back = kind === 'garbage' ? [] : rev(there.map((n) => n.p)).slice(1).map((p) => ({ p })); // the way back (the door trip is a loop already)
     const o: Walker = {
       el: pp.el, img: pp.bd, sh: pp.sh, sprite: 'owner', x: CASHIER[0], y: CASHIER[1], route: [...nodes(out), ...there, ...back, ...home],
-      stage: 'owner', wait: 0, speed: 96, bob: 0, inside: true, spot: -1, hold: 0, face: -1, moving: false, v: 0, ph: 0, ph0: 1, fs: 1,
+      stage: 'owner', wait: 0, speed: OWNER_SPEED, bob: 0, inside: true, spot: -1, hold: 0, face: -1, moving: false, v: 0, ph: 0, ph0: 1, fs: -1, cyc: 0,
     };
     this.walkers.push(o);
-    this.cash.el.style.display = 'none';
+    this.ownerOut = true; this.cash.el.classList.add('gone'); // the cashier fades out as the walking owner fades in
+    pp.el.style.opacity = '0'; void pp.el.offsetWidth; pp.el.style.opacity = '1';
     this.place(o, 0);
   }
 
@@ -526,6 +538,15 @@ export class ShopView {
     const mv = w.v > 8 ? '1' : '0'; if (w.el.dataset.mv !== mv) w.el.dataset.mv = mv;
     w.el.style.transform = `translate(${px(w.x)},${px(w.y)}) scale(${sc.toFixed(3)})`;
     w.el.style.zIndex = String(this.placeZ(w));
+    if (w.cyc !== undefined) { // the owner: real walking frames (frame 0 when she stands), mirrored for the other direction
+      const f = w.v > 8 ? frameAt(w.cyc) : 0, kk = PERSON_H / OWNER_WALK.personH;
+      w.img.style.backgroundPositionX = px(-f * OWNER_WALK.w * kk);
+      const flip = w.fs * -OWNER_WALK.nativeFace; // fs is -1 walking left: the frames already face left
+      const br2 = Math.sin(t * 1.9) * (1 - k);
+      w.img.style.transform = `scale(${(flip * (1 - 0.004 * br2)).toFixed(3)},${(1 + 0.01 * br2).toFixed(3)})`;
+      w.sh.style.transform = 'scale(1,1)'; w.sh.style.opacity = '0.85';
+      return;
+    }
     w.img.style.transform = `translateY(${px(bob)}) rotate(${sway.toFixed(2)}deg) scale(${(w.fs * (1 + 0.018 * c2 - 0.006 * br)).toFixed(3)},${(1 - 0.03 * c2 + 0.012 * br).toFixed(3)})`;
     w.sh.style.transform = `scale(${(1 - 0.12 * Math.abs(sn) * k).toFixed(3)},1)`;
     w.sh.style.opacity = String((0.92 - 0.25 * Math.abs(sn) * k).toFixed(2));
@@ -534,7 +555,6 @@ export class ShopView {
   /** The cashier at the till: breathing and idle sway, a greeting when somebody arrives, scanning while they pay. */
   private animCashier(dt: number) {
     const c = this.cash;
-    if (c.el.style.display === 'none') return;
     const t = this.t;
     const who = this.walkers.find((w) => w.stage === 'pay' && dist([w.x, w.y], PAY) < 14) ?? null;
     const payer = !!who;
@@ -596,6 +616,7 @@ export class ShopView {
         const mv = Math.min(d, Math.max(2, w.v) * dt);
         const dx = target[0] - w.x, dy = target[1] - w.y;
         w.x += (dx / d) * mv; w.y += (dy / d) * mv;
+        if (w.cyc !== undefined) w.cyc += phaseStep(mv, Math.max(0.86, Math.min(1.16, 0.92 + (w.y - 420) / 1500)));
         if (Math.abs(dx) > 0.6) w.face = dx < 0 ? -1 : 1;
         w.ph += dt * w.v * 0.135;
         w.moving = true;
@@ -605,8 +626,8 @@ export class ShopView {
         if (n) {
           if (n.act === 'enter' || n.act === 'leave') { w.hold = 0.28; w.img.style.opacity = '0'; }
           else if (n.act === 'end') {
-            w.el.remove(); this.walkers.splice(this.walkers.indexOf(w), 1);
-            if (w.stage === 'owner') this.cash.el.style.display = '';
+            this.walkers.splice(this.walkers.indexOf(w), 1);
+            if (w.stage === 'owner') { this.ownerOut = false; this.cash.el.classList.remove('gone'); w.el.style.opacity = '0'; const el = w.el; setTimeout(() => el.remove(), 450); } else w.el.remove();
             continue;
           }
           else if (n.pause) { w.wait += dt; if (w.wait >= n.pause) { w.wait = 0; w.route.shift(); } }

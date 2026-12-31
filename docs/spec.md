@@ -220,3 +220,8 @@ Step 1 only: the tiny shop, alone, with 8 products, as a fixed painted picture (
 - **People move like people.** Walking bounce, side sway, squash and stretch in step with their speed, a soft shadow under the feet, facing the way they walk (smooth turn), their own speed and step phase, ease in and out, breathing while they wait.
 - **The cashier is alive.** She is a sprite (not part of the painted pictures). She breathes and sways, nods her head (head and body are two layers cut at the neck), hops and tilts her head when somebody steps up to the till, and scans while they pay.
 - **You walk around.** When a chore or the queue is done, the owner sprite walks from behind the counter to the dirt, the boxes, the queue or the door and back while the cashier layer is hidden. The chore itself resolves at once in the sim.
+
+## Design pass 9: the owner walks with real frames (test)
+
+- When the owner leaves the till for a chore she is drawn from a 12-frame walk cycle (`src/art/owner-walk.webp`, 2340 x 480, about 145 KB; frame data in `src/scene/walkcycle.ts`), cut from a green-screen video of her walking in place. The frame follows the distance walked (one cycle per 66 art units), so the feet keep pace with the floor; she walks at the speed that makes a cycle last about 1.2 s. Mirrored for the other direction. Customers keep the flat sprites with the bounce.
+- The video, the extracted frames and the keyed frames are not in the repo. The scripts that made the sheet are in `scripts/walk-extract.mjs` (frames, headless Chromium), `walk-key.mjs` (chroma key with edge despill), `walk-loop.mjs` (loop point search: frames 38 to 83 match each other at a difference of 4.0 against 9.5 between neighbours) and `walk-sheet.mjs` (crop, scale, sheet).
