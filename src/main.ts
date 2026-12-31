@@ -755,7 +755,7 @@ function reportHtml(r: Report): string {
   if (wages > 0) h += `<div class="note">Wages count on the day worked. The money leaves on payday, with the bills.</div>`;
   if (r.starterNote) h += `<div class="note">Your starter stock was a gift; it still counts as cost.</div>`;
   h += '<hr>';
-  h += `<div>CASH</div>` + ln('Cash before', money(r.cashStart)) + ln('Cash now', money(r.cashEnd), 'big') + ln('Cash change', (d >= 0 ? '+' : '') + money(d), d < 0 ? 'loss' : '');
+  h += `<div>CASH</div>` + ln('Cash before', money(r.cashStart)) + ln('Cash now', money(r.cashEnd), 'big') + ln('Cash change', (d >= 0 ? '+' : '') + money(d));
   h += `<div class="note">Cash and profit differ: stock is paid for when you order, but counts as cost only when sold.</div>`;
   const rep = repLine(r), r0 = Math.round(r.repStart), r1 = Math.round(r.repEnd);
   if (rep || r0 !== r1) h += ln('Reputation', r0 === r1 ? String(r1) : `${r0} → ${r1}`);
@@ -778,10 +778,12 @@ function bankruptHtml(): string {
 
 // ---------- events ----------
 function hideToast() { const t = $('toast'); t.classList.remove('show'); t.textContent = ''; toastUntil = 0; }
+/** The message always stands clear above the panel, also when another panel opens while it is up. */
+const placeToast = () => { $('toast').style.bottom = `${$('panel').offsetHeight + 84}px`; };
 function flash(msg: string) {
   const t = $('toast');
   t.textContent = msg;
-  t.style.bottom = `${$('panel').offsetHeight + 84}px`;
+  placeToast();
   t.classList.add('show');
   clearTimeout(toastTimer);
   toastUntil = Date.now() + 3500;
@@ -980,5 +982,5 @@ bindClockPress();
     if (steps) { renderTabs(); renderPanel(); renderOverlay(); updateScene(); save(); }
   }, 1000);
   setInterval(() => { if (!document.hidden) save(); }, 5000);
-  new ResizeObserver(() => { if (!collapsed) scene.setInset($('panel').offsetHeight + 70); }).observe($('panel'));
+  new ResizeObserver(() => { placeToast(); if (!collapsed) scene.setInset($('panel').offsetHeight + 70); }).observe($('panel'));
 })();

@@ -59,7 +59,7 @@ You open a tiny neighborhood market with little cash and nobody to help. **(you)
 - You set every price. Customers compare it with the usual price and with the rival across the street.
 - Customers ask for products to be added, and ask questions. **(you)** Example: "Is this bread from today?" You pick an answer, and an honest one can cost a sale but earn trust.
 - Requests are counted, so you can see whether one person or twenty want oat milk.
-- Reputation, from 0 to 100, decides how many people come in. Full shelves, fair prices, a clean shop and kept promises raise it.
+- Reputation, from 0 to 100, decides how many people come in. Full shelves, fair prices, a clean shop and kept promises raise it. Empty shelves cost it, also in a clean shop: when most of what customers wanted was missing, a day costs 4 points for that alone.
 
 **Working alone**
 - At the start you do everything yourself, from the finances to cleaning and taking out the garbage. **(you)**
@@ -249,7 +249,7 @@ Drawing only (`src/sim`, saves and art unchanged). People going the same way kee
 
 | Who | Job | Wage | What the wage buys |
 |---|---|---|---|
-| Tomás, friendly, good with regulars, a bit slow | Cashier | $420 a week, $60 a day | Serves the busy hours, also while you are away (`CASHIER_PEAK` 1.25: 0.88 with nobody at the till, about 1.5 when you serve the line yourself). Regulars like the shop a little more: reputation +0.5 a day. |
+| Tomás, friendly, good with regulars, a bit slow | Cashier | $420 a week, $60 a day | Serves the busy hours, also while you are away (`CASHIER_PEAK` 1.25: 0.88 with nobody at the till, about 1.5 when you serve the line yourself). Regulars like the shop a little more: reputation +0.5 a day (not on a day when most of what customers wanted was missing). |
 | Priya, fast, organised, hates waste | Stock clerk | $385 a week, $55 a day | Unpacks deliveries as they arrive. Puts the oldest food in front: food on its last day sells 30% faster. Warns about food close to its date in the "Do this now" hint. |
 | Gus, calm, steady, has seen many shops come and go | Cleaner | $245 a week, $35 a day | Takes away 10 points of dirt and of garbage per open hour. A shop that is clean all day draws 6% more people. |
 
@@ -273,9 +273,11 @@ The card says the reason in words ("Food was thrown away on Thursday."). Under 2
 
 **Letting go.** Any time, with a confirm step. The days owed are paid at once, the reputation stays the same, the others' mood drops by 6, and the same person can be hired again after 7 days.
 
-**Report.** "Your staff": one line each on what they did, with numbers.
+**Report.** "Your staff": one line each on what they did, with numbers. Tomás is credited only with people who bought something. Red is only for money lost: lost sales, goods thrown out, interest, a loss.
 
-**Same rules for present and away.** Everything runs in the hourly step (`src/sim/staff.ts`, called from `engine.ts`), with the shop's own seed, so one long jump and hour by hour give the same result. Old saves load as they are, with nobody hired, and a shop without staff plays exactly as before.
+**Same rules for present and away.** Everything runs in the hourly step (`src/sim/staff.ts`, called from `engine.ts`), with the shop's own seed, so one long jump and hour by hour give the same result. Old saves load as they are, with nobody hired. A shop without staff plays as before there were employees, with one difference: a day with (nearly) empty shelves costs more reputation (next paragraph).
+
+**Reputation at closing time** (`closeDay`). Points for the shelves (+1 full, -1 or -2 when more than 10% or 20% of the demand was missed), prices, floor, garbage, boxes and requests, from -4 to +3 a day, then Tomás. On a day when more than 60% of the demand was missed (`MOST_LOST`), the shelves cost 4 points and Tomás adds nothing. When hardly anything was sold (`BARE_LOST`, `BARE_UNITS`; also with nothing planned for the shelves), there is no point for fair prices either. So a clean shop with empty shelves loses 3 a day, and a dirty one 4. Days with stock count as before. The threshold is 60% and not 50% because a sensible player can miss about half of the demand in the first days. The report has one line for the whole period: how much, and the main reason.
 
 **Balance** (`tests/staff-balance.test.ts`: a sensible player, 40 days, 8 seeds, hired on day 5; worth is cash, stock and the shelf spots bought, less the wages owed; average difference from the same shop with nobody hired):
 
@@ -290,6 +292,8 @@ The first wage is affordable on day 5. Tomás is ahead for good from day 6, Priy
 
 **Art.** Portrait, standing picture and 12-frame walk sheet per person (`scripts/still-art.mjs`, `scripts/walk-build.mjs`): Tomás 115 KB, Priya 92 KB, Gus 136 KB. Loaded only for who is hired, after the shop and the customers; the portraits also when the Staff panel is opened. If a file is missing, a plain grey figure with the name stands in.
 
-**Checks.** `e2e/staff.mjs` (hire, skip a week, wage bill, report, let go, old save), `e2e/staffshop.mjs` (the picture), `e2e/flow.mjs <url> staff` (gaps and stands with everybody at work), `e2e/v19.mjs` (shots).
+**Turning round.** A person who turns shows the mirrored picture at once (never squeezed in between) and keeps that side for at least 0.35 s.
+
+**Checks.** `e2e/turns.mjs` (every drawn frame: nobody narrower than 85%), `e2e/v20.mjs` (a week with empty shelves, shots), `e2e/staff.mjs` (hire, skip a week, wage bill, report, let go, old save), `e2e/staffshop.mjs` (the picture), `e2e/flow.mjs <url> staff` (gaps and stands with everybody at work), `e2e/v19.mjs` (shots).
 
 **Counter.** The top edge of `COUNTER_OUTLINE` now follows the worktop, monitor and plant exactly; the stock layer uses `COUNTER_STOCK_OUTLINE`, which adds the snack box on the counter, so somebody behind the counter is also behind the box.

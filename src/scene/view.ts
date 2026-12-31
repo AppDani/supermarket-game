@@ -57,7 +57,7 @@ interface Node { p: Pt; act?: 'enter' | 'leave' | 'end' | 'till'; pause?: number
 interface Walker {
   el: HTMLElement; img: HTMLElement; sh: HTMLElement; sprite: string; x: number; y: number; route: Node[]; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out' | 'owner' | 'ask' | 'staff';
   wait: number; speed: number; bob: number; inside: boolean; spot: number; hold: number; face: 1 | -1; moving: boolean;
-  v: number; ph: number; ph0: number; fs: number; // current speed, step phase, personal phase, smooth facing (-1..1)
+  v: number; ph: number; ph0: number; fs: -1 | 1; turnIn?: number; // current speed, step phase, personal phase, the side the picture shows now, seconds until it may turn again
   cyc?: number; // walking with real frames: position in the walk cycle (in cycles)
   idleT?: number; // how long a walking customer has been (nearly) still
   delay?: number; // a rush customer who has not come round the corner yet (hidden, drawn nowhere)
@@ -85,6 +85,8 @@ const TILL_WAY: Pt[] = [[441, 452], [441, 408], [480, 394]];
 const CORNER_WAY: Pt[] = [[226, 462], [246, 488]];
 /** Next to the cashier, behind the counter: where the owner helps out at a rush when an employee has the till. */
 const HELP: Pt = [474, 395];
+/** After turning round a person keeps that side for this long (seconds), so a crooked path does not make them flick left and right. */
+const TURN_REST = 0.35;
 /** Which way somebody looks in their pictures: 1 right, -1 left (Priya). */
 const looks = (sprite: string) => WALKS[sprite]?.face ?? 1;
 const isStaff = (w: { stage: string; sprite: string }) => w.stage === 'staff' || w.sprite === 'tomas' || w.sprite === 'priya' || w.sprite === 'gus';
@@ -807,7 +809,8 @@ export class ShopView {
     const sway = sn * 2.6 * k + (1 - k) * Math.sin(t * 0.55) * 0.7;
     const br = (1 - k) * Math.sin(t * 1.9);
     const c2 = Math.cos(2 * w.ph) * k;
-    w.fs += (w.face - w.fs) * Math.min(1, dt * 11); // turning round takes a moment
+    w.turnIn = Math.max(0, (w.turnIn ?? 0) - dt);
+    if (w.fs !== w.face && w.turnIn <= 0) { w.fs = w.face; w.turnIn = TURN_REST; } // turning round: the mirrored picture at once, never squeezed in between
     const mv = w.v > 8 ? '1' : '0'; if (w.el.dataset.mv !== mv) w.el.dataset.mv = mv;
     w.el.style.transform = `translate(${px(w.x)},${px(w.y)}) scale(${sc.toFixed(3)})`;
     w.el.style.zIndex = String(this.placeZ(w));
@@ -925,7 +928,7 @@ export class ShopView {
         const mv = Math.min(d, (wait ? w.v : Math.max(2, w.v)) * dt);
         w.x += (dx / d) * mv; w.y += (dy / d) * mv;
         if (w.cyc !== undefined) w.cyc += phaseStep(mv, Math.max(0.86, Math.min(1.16, 0.92 + (w.y - 420) / 1500)), WALKS[w.sprite]?.cycleDist);
-        if (Math.abs(dx) > 0.6) w.face = dx < 0 ? -1 : 1;
+        if (Math.abs(dx) > 0.6 && Math.abs(dx) > d * 0.12) w.face = dx < 0 ? -1 : 1;
         w.ph += dt * w.v * 0.135;
         w.moving = mv > 0.01;
       } else {

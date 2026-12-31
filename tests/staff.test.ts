@@ -287,6 +287,9 @@ describe('reputation at closing time', () => {
     s.report = null; advance(s, at(2027, 1, 5, 12), 'away'); expect(repLine(s.report!)).toBeNull(); // no closing yet
     s.rep = 100; s.report = null; advance(s, at(2027, 1, 7, 9), 'away'); expect(repLine(s.report!)).toBe('It cannot get any better.');
   });
+  it('Priya without a delivery: the line does not count zero deliveries', () => {
+    expect(doneLine('priya', { days: 7, customers: 0, sales: 0, unpacked: 0, saved: 6, cleaned: 0, bags: 0 })).toBe('Sold about 6 items before the date ran out. No deliveries to unpack.');
+  });
   it('Tomás is credited only with people who bought something', () => {
     const e = week(ALL, empty).s.report!; expect(e.units).toBe(0); expect(e.staff!.tomas!.customers).toBe(0); expect(e.staff!.tomas!.came).toBeGreaterThan(10);
     expect(doneLine('tomas', e.staff!.tomas!)).toBe('At the till, but hardly anybody found something to buy.');

@@ -307,6 +307,7 @@ export function salesToCover(s: GameState, id: StaffId): number {
 export function doneLine(id: StaffId, d: StaffDone): string {
   const n = (x: number, one: string, many = one + 's') => `${Math.round(x)} ${Math.round(x) === 1 ? one : many}`;
   if (id === 'tomas') return d.customers >= 1 ? `Served the busy hours: about ${n(d.customers, 'customer')} and ${usd(Math.round(d.sales))} more than with an empty till.` : (d.came ?? 0) >= 1 ? 'At the till, but hardly anybody found something to buy.' : 'At the till. No busy hours yet.';
+  if (id === 'priya' && !d.unpacked && d.saved >= 1) return `Sold about ${n(d.saved, 'item')} before the date ran out. No deliveries to unpack.`;
   if (id === 'priya') return d.unpacked || d.saved >= 1 ? `Unpacked ${n(d.unpacked, 'delivery', 'deliveries')}${d.saved >= 1 ? ` and sold about ${n(d.saved, 'item')} before the date ran out` : ''}.` : 'No deliveries to unpack yet.';
   return d.cleaned >= 1 || d.bags >= 1 ? `Cleaned the floor (${Math.round(d.cleaned)}% dirt in all) and took out ${n(d.bags / 25, 'bag')} of garbage.` : 'The floor is clean and the bins are empty.';
 }
