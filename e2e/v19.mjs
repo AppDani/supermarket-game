@@ -47,6 +47,19 @@ for (const [W, H] of [[390, 844], [360, 800]]) {
   if (await page.locator('.tab-x').count()) void 0;
   await act('close'); await page.waitForTimeout(9000);
   for (const i of [1, 2, 3]) { await shot(`2${i - 1}-shop-with-all-three-${i}`); await page.waitForTimeout(5000); }
+  if (W === 390) { // close up: the till with Tomás, and the owner in the coffee corner
+    await page.evaluate(() => window.__shop.scene.focusArt(520, 420, 2.6)); await page.waitForTimeout(900); await shot('23-close-till');
+    await page.evaluate(() => window.__shop.scene.focusArt(230, 420, 2.6)); await page.waitForTimeout(900); await shot('24-close-corner');
+    for (const w of ['priya', 'gus']) { await page.evaluate((w) => { const s = window.__shop.scene, x = s.walkers.find((v) => v.sprite === w); s.focusArt(x.x, x.y - 30, 2.6); }, w); await page.waitForTimeout(700); await shot(`25-close-${w}`); }
+  }
   await ctx.close();
+}
+// the keyed walk frames and the standing pictures of the three, on dark and on light
+for (const n of ['tomas', 'priya', 'gus']) {
+  const data = (f) => `data:image/webp;base64,${fs.readFileSync(new globalThis.URL(`../src/art/people/${f}.webp`, import.meta.url)).toString('base64')}`;
+  const p = await browser.newPage({ viewport: { width: 1500, height: 100 } });
+  const block = (bg) => `<div style="background:${bg};padding:16px"><img src="${data(n)}" style="height:380px;display:block;margin:0 auto 12px"><img src="${data(n + '-walk')}" style="width:1468px;display:block"></div>`;
+  await p.setContent(`<body style="margin:0">${block('#14100e')}${block('#ffffff')}`); await p.waitForTimeout(300);
+  await p.screenshot({ path: `${OUT}30-keyed-${n}.png`, fullPage: true }); await p.close();
 }
 await browser.close(); console.log('shots in', OUT);
