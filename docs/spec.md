@@ -231,3 +231,6 @@ A person is hidden only by painted pixels of an object really in front of them. 
 
 ## One look, one person (v15)
 Customer looks (6) are drawn at most once at a time, walking in, browsing, queueing and walking out included. A customer who finds every look taken waits (drawing only) until one is free; rush customers wait in a counter. The person asking a question is always one of those drawn, and has the look of the portrait on the card (`ViewOpts.asking`). The scene never feeds back into the sim. Check: `e2e/looks.mjs`.
+
+## Room for everybody (v16)
+A customer with a question waits at their own spot (`ASK`, open floor right of the till), never in the line, and everyone else carries on; when the question is answered or dismissed they pay or leave like any customer. A look that is just walking out finishes leaving and comes in again. One person per stand (reserved when a shelf is picked; stands that share a piece of floor, the levels of a wall unit and the fridge bank, are one group); a customer with no free stand goes to the line or waits outside. The line holds at most 4 (`QUEUE_MAX`, 30 units apart); a browser keeps browsing while it is full. Rush customers still waiting for a look are dropped when the shop closes. Standing people are at least 26 units apart. Checks: `tests/stands.test.ts`, `e2e/looks.mjs`.

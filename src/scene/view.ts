@@ -10,7 +10,7 @@ import { camToGeo, clampCam, homeCam, panBy, toArt, zoomAt, ZOOM_MAX, type Cam, 
 import { productIcon } from '../ui/icons';
 import {
   ART_H, ART_W, COVER_W, COUNTER_OUTLINE, ISLAND_OUTLINE, LONG_SHELF_OUTLINE, behindCounter, CASHIER, COUNTER_Z, INTERIOR_BOTTOM, CUSTOMERS, DOOR_IN, DOOR_OUT, FACADE_Z, OCCLUDERS, PAVEMENT, PAY, PERSON_H, SHOP_BOTTOM, SHOP_TOP,
-  SPOTS, SPRITE, STREET_END, STREET_START, centroid, lowerHalf, type Pt, type Quad,
+  ASK, LINE, QUEUE_MAX, standGroup, SPOTS, SPRITE, STREET_END, STREET_START, centroid, lowerHalf, type Pt, type Quad,
 } from './layout';
 
 const PEOPLE = import.meta.glob('../art/people/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
@@ -51,24 +51,26 @@ type Level = 0 | 1 | 2;
 interface SpotView { half: HTMLElement[]; full: HTMLElement[]; chip: HTMLElement; level: Level; sig: string }
 interface Node { p: Pt; act?: 'enter' | 'leave' | 'end'; pause?: number }
 interface Walker {
-  el: HTMLElement; img: HTMLElement; sh: HTMLElement; sprite: string; x: number; y: number; route: Node[]; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out' | 'owner';
+  el: HTMLElement; img: HTMLElement; sh: HTMLElement; sprite: string; x: number; y: number; route: Node[]; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out' | 'owner' | 'ask';
   wait: number; speed: number; bob: number; inside: boolean; spot: number; hold: number; face: 1 | -1; moving: boolean;
   v: number; ph: number; ph0: number; fs: number; // current speed, step phase, personal phase, smooth facing (-1..1)
   cyc?: number; // the owner walking with real frames: position in the walk cycle (in cycles)
 }
 
 // walking nodes on the floor, along the front wall; stands hang off them
-const LINE = (r: number): Pt => [PAY[0] - r * 17, PAY[1] + r * 21.5];
 const SPINE: Pt[] = [DOOR_IN, [290, 500], [360, 530], [420, 550]];
 function branchOf(i: number): { k: number; pts: Pt[] } {
   const s = SPOTS[i], st = s.stand;
   if (s.name.startsWith('Fridge')) return { k: 3, pts: [[447, 546], [447, 432], st] };
-  if (s.name.startsWith('Counter') || s.name.startsWith('Checkout')) return { k: 3, pts: [[447, 546], st] };
+  if (s.name.startsWith('Counter')) return { k: 3, pts: [[447, 546], [447, 500], st] };
+  if (s.name.startsWith('Checkout')) return { k: 3, pts: [[447, 546], st] };
   if (s.name.startsWith('Back wall')) return { k: 0, pts: [[226, 462], st] };
   if (st[0] < 200) return { k: 0, pts: [[175, 449], st] };
   if (s.name.startsWith('Island')) return { k: 2, pts: [st] };
   return { k: 1, pts: [st] };
 }
+/** The way from the end of the spine to the waiting spot of a customer with a question (open floor, away from the line). */
+const ASK_WAY: Pt[] = [[470, 542], [520, 516]];
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const rev = <T,>(a: T[]) => [...a].reverse();
 const nodes = (pts: Pt[]): Node[] => pts.map((p) => ({ p }));
@@ -462,10 +464,16 @@ export class ShopView {
 
   /** Looks nobody is wearing right now (walking in, browsing, queueing and walking out all count). */
   private freeLooks(): string[] { const used = new Set(this.walkers.map((w) => w.sprite)); return CUSTOMERS.filter((c) => !used.has(c)); }
-  private spawn(queue = false, at?: { stand: number } | 'pay', look?: string): Walker | null {
+  private spawn(queue = false, at?: { stand: number } | 'pay' | 'ask', look?: string): Walker | null {
     if (this.walkers.filter((w) => w.stage !== 'owner').length >= 8) return null;
     const free = this.freeLooks();
     if (look ? !free.includes(look as (typeof CUSTOMERS)[number]) : !free.length) return null; // no repeat: the customer waits until a look is free
+    // one person per stand and a queue of at most QUEUE_MAX: whoever finds no room waits outside (nothing is drawn)
+    if (at === 'pay') { if (!this.queueFree()) return null; }
+    else if (at === 'ask') { /* has a spot of its own */ }
+    else if (at) { const t = this.takenStands(); if (t.spots.has(at.stand) || t.groups.has(standGroup(SPOTS[at.stand].name))) return null; }
+    else if (queue) { if (!this.queueFree()) return null; }
+    else if (!this.freeStands().length) { if (!this.queueFree()) return null; queue = true; }
     const sprite = look ?? free[Math.floor(Math.random() * free.length)];
     const speed = 34 + Math.random() * 22;
     const w = {
@@ -476,6 +484,7 @@ export class ShopView {
     w.el = el; w.img = bd; w.sh = sh;
     this.walkers.push(w);
     if (at === 'pay') { w.inside = true; w.stage = 'pay'; w.x = PAY[0]; w.y = PAY[1]; w.wait = -1; }
+    else if (at === 'ask') { w.route = [{ p: PAVEMENT }, { p: DOOR_OUT, act: 'enter' }, ...nodes([...SPINE.slice(1), ...ASK_WAY, ASK])]; w.stage = 'ask'; w.spot = -3; }
     else if (at) { w.inside = true; w.spot = at.stand; w.x = SPOTS[at.stand].stand[0]; w.y = SPOTS[at.stand].stand[1]; w.stage = 'browse'; w.wait = -Math.random() * 2; }
     else {
       w.route = [{ p: PAVEMENT }, { p: DOOR_OUT, act: 'enter' }];
@@ -484,15 +493,29 @@ export class ShopView {
     this.place(w, 0);
     return w;
   }
-  private pickShelf(w: Walker, fromDoor = false) {
-    const live = SPOTS.map((_, i) => i).filter((i) => i < this.shelvesN);
-    const stocked = live.filter((i) => this.spots[i].level > 0);
-    const pool = stocked.length ? stocked : live;
-    const i = pool[Math.floor(Math.random() * pool.length)] ?? 0;
+  /** Stands somebody is standing at or walking to, and the shelf groups they block. */
+  private takenStands(): { spots: Set<number>; groups: Set<string> } {
+    const spots = new Set<number>(), groups = new Set<string>();
+    for (const w of this.walkers) if (w.spot >= 0 && (w.stage === 'in' || w.stage === 'browse')) { spots.add(w.spot); groups.add(standGroup(SPOTS[w.spot].name)); }
+    return { spots, groups };
+  }
+  private freeStands(): number[] {
+    const t = this.takenStands();
+    return SPOTS.map((_, i) => i).filter((i) => i < this.shelvesN && !t.spots.has(i) && !t.groups.has(standGroup(SPOTS[i].name)));
+  }
+  private queueFree(): boolean { return this.walkers.filter((w) => w.stage === 'queue' || w.stage === 'pay').length < QUEUE_MAX; }
+  /** One person per stand: reserve a free stand (false when there is none). */
+  private pickShelf(w: Walker, fromDoor = false): boolean {
+    const free = this.freeStands();
+    const stocked = free.filter((i) => this.spots[i].level > 0);
+    const pool = stocked.length ? stocked : free;
+    if (!pool.length) return false;
+    const i = pool[Math.floor(Math.random() * pool.length)];
     const b = branchOf(i);
     w.spot = i; w.stage = 'in';
     const walk = [...spineWalk(0, b.k).slice(fromDoor ? 1 : 0), ...b.pts];
     w.route.push(...nodes(walk));
+    return true;
   }
   /** Walk from wherever the person is to the end of the queue. */
   private toQueue(w: Walker) {
@@ -508,6 +531,29 @@ export class ShopView {
     SPINE.forEach((p, i) => { const d = dist(p, [w.x, w.y]); if (d < bd) { bd = d; k = i; } });
     const first: Pt[] = atPay ? [[512, 520], [470, 548]] : [];
     w.route = [...nodes(first), ...nodes(spineWalk(k, 0)), { p: DOOR_IN, act: 'leave' }];
+  }
+  /**
+   * The customer with a question is always one of the people drawn. They wait at ASK (open floor right of the till), never in the line,
+   * and everybody else carries on. A person who is just leaving finishes leaving and comes in again.
+   */
+  private handleAsker() {
+    if (!this.live.open || !this.asking) return;
+    const a = this.walkers.find((w) => w.sprite === this.asking && w.stage !== 'owner');
+    if (!a) { this.spawn(false, 'ask', this.asking); return; }
+    if (a.stage === 'ask' || a.stage === 'out' || a.hold > 0 || a.route.length || !a.inside) return; // (walkers on the move are taken once they stand still)
+    if (a.stage === 'browse') {
+      const b = a.spot >= 0 ? branchOf(a.spot) : { k: 3, pts: [] as Pt[] };
+      a.route = nodes([...rev(b.pts).slice(1), ...(a.spot >= 0 ? [SPINE[b.k]] : []), ...spineWalk(b.k, 3).slice(1), ...ASK_WAY, ASK]);
+    } else if (a.stage === 'queue' || a.stage === 'pay') a.route = nodes([ASK_WAY[1], ASK]);
+    else return;
+    a.stage = 'ask'; a.spot = -3; a.wait = 0;
+  }
+  /** The question is over: the asker pays (when the line has room) or leaves, as any customer would. */
+  private releaseAsker(w: Walker) {
+    w.wait = 0;
+    if (this.queueFree()) { w.stage = 'queue'; w.spot = -2; w.route = []; return; }
+    this.toExit(w);
+    w.route = [...nodes(rev(ASK_WAY)), ...w.route];
   }
   rush(n: number) { if (!this.live.open) return; for (let i = 0; i < n; i++) { const w = this.spawn(true); if (w) { w.x = STREET_START[0] - i * 46; this.place(w, 0); } else this.rushWait++; } }
   seedCustomers(n: number) {
@@ -603,7 +649,7 @@ export class ShopView {
 
   private step(dt: number) {
     this.t += dt;
-    if (!this.live.open) { for (const w of this.walkers) if (w.stage !== 'out' && w.stage !== 'owner') this.toExit(w); }
+    if (!this.live.open) { this.rushWait = 0; for (const w of this.walkers) if (w.stage !== 'out' && w.stage !== 'owner') this.toExit(w); }
     else {
       if (this.rushWait > 0 && this.spawn(true)) this.rushWait--;
       this.spawnIn -= dt;
@@ -658,13 +704,14 @@ export class ShopView {
         } else {
           w.wait += dt;
           if (w.stage === 'in') { w.stage = 'browse'; w.wait = 0; }
-          else if (w.stage === 'browse' && w.wait > 2.6 && w.sprite !== this.asking) { w.wait = 0; this.toQueue(w); }
-          else if (w.stage === 'pay' && w.wait > 3 && w.sprite !== this.asking) { w.wait = 0; this.toExit(w); }
+          else if (w.stage === 'browse' && w.wait > 2.6) { if (this.queueFree()) { w.wait = 0; this.toQueue(w); } else w.wait = 2; } // (the line is full: keep browsing)
+          else if (w.stage === 'ask' && w.inside && this.asking !== w.sprite) this.releaseAsker(w);
+          else if (w.stage === 'pay' && w.wait > 3) { w.wait = 0; this.toExit(w); }
         }
       }
       this.place(w, dt);
     }
-    if (this.live.open && this.asking && !this.walkers.some((w) => w.sprite === this.asking)) this.spawn(false, undefined, this.asking); // the one who asks is always somebody on screen
+    this.handleAsker();
     this.animCashier(dt);
   }
 

@@ -28,7 +28,8 @@ check('she is drawn both ways round (mirrored for the other direction)', flips.s
 check('she stands (frame 0) at the dirt and walks in between', mvs.has('0') && mvs.has('1'), [...mvs].join());
 check('the cashier faded out while she was away', cashGone);
 check('the walk sheet is a real 12-frame image (2340 x 480)', sheetW === 2340480, String(sheetW));
-await page.waitForTimeout(2500);
+for (let i = 0; i < 100 && await page.evaluate(() => !!document.querySelector('.stage .pp .wk')); i++) await page.waitForTimeout(100); // (the trip length depends on where the dirt is)
+await page.waitForTimeout(800);
 check('the owner element is gone and the cashier is back', await page.evaluate(() => !document.querySelector('.stage .pp .wk') && !document.querySelector('.stage .pp .hd').closest('.pp').classList.contains('gone')));
 check('no console errors', errors.length === 0, errors.join(' | '));
 await browser.close(); process.exit(fails ? 1 : 0);
