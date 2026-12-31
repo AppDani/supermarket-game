@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DAY_MS, HOUR_MS, REHIRE_DAYS, STAFF, dayWage } from '../src/sim/data';
 import { advance, boxedStock, cleanShop, migrateSave, newGame, nextBills, dayTotals, openingCrowd, placeOrder, serveRush, setStanding, traffic } from '../src/sim/engine';
 import { answerAsk, describeAsk, doneLine, hire, hireBlock, letGo, member, moodWhy, moodWord, pace, salesToCover, wagesPerDay } from '../src/sim/staff';
+import { nextHint, priyaWarning } from '../src/sim/hints';
 import { answer } from '../src/sim/questions';
 import type { GameState, StaffId } from '../src/sim/types';
 
@@ -148,6 +149,25 @@ describe('what they do', () => {
     const s = newGame(10, MON10); s.cash = 9000; for (const id of ALL) hire(s, MON10, id); setStanding(s, MON10, 'bread', { qty: 80 });
     advance(s, at(2027, 1, 9, 12), 'away');
     for (const id of ALL) { const l = doneLine(id, s.report!.staff![id]!); expect(l).toMatch(/\d/); expect(l).not.toMatch(/NaN|undefined/); expect(l.length).toBeLessThan(110); }
+  });
+});
+
+describe('what the main screen says', () => {
+  it('does not send the player to jobs the staff do', () => {
+    const now = at(2027, 1, 6, 10), mk = (ids: StaffId[]) => { const s = stocked(3); for (const id of ids) hire(s, MON10, id); advance(s, now, 'away'); s.questions = []; s.staffAsk = undefined; s.servedHours = Object.fromEntries(Array.from({ length: 9999 }, (_, i) => [Math.floor(now / HOUR_MS) - 5000 + i, true])); s.energy = 100; return s; };
+    const a = mk([]); a.dirt = 80; a.lots.push({ pid: 'milk', qty: 5, arrive: 0, exp: null, boxed: true, unitCost: 1, orderId: 7 }); expect(nextHint(a, now).id).toBe('unpack'); a.lots.pop(); expect(nextHint(a, now).id).toMatch(/clean|serve/);
+    const b = mk(['priya', 'gus']); b.dirt = 80; b.lots.push({ pid: 'milk', qty: 5, arrive: 0, exp: null, boxed: true, unitCost: 1, orderId: 7 }); expect(['unpack', 'clean', 'garbage']).not.toContain(nextHint(b, now).id);
+  });
+  it('Priya warns two days before the date about food that will not sell in time; nobody warns without her', () => {
+    const now = at(2027, 1, 6, 10), s = stocked(3); s.lots = s.lots.filter((l) => l.pid !== 'milk'); s.lots.push({ pid: 'milk', qty: 400, arrive: now, exp: at(2027, 1, 9, 7), boxed: false, unitCost: 1.3, orderId: 3 });
+    expect(priyaWarning(s, now)).toBeNull();
+    hire(s, MON10, 'priya');
+    expect(priyaWarning(s, now)!.text).toMatch(/^Priya says: about \d+ milk will not sell by Fri/);
+    s.lots[s.lots.length - 1].qty = 90; expect(priyaWarning(s, now)).toBeNull();
+  });
+  it('says when somebody gave notice', () => {
+    const now = at(2027, 1, 6, 22), s = stocked(3); hire(s, MON10, 'gus'); advance(s, now, 'away'); member(s, 'gus')!.notice = at(2027, 1, 9, 7);
+    expect(nextHint(s, now).text).toBe('Gus gave notice. Last day: Friday.');
   });
 });
 

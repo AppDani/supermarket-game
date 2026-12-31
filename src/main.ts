@@ -2,7 +2,7 @@ import './style.css';
 import { adoptPlan, nextRev, saveAction } from './sim/savesync';
 import { ShopView } from './scene/view';
 import {
-  CATEGORIES, CHORE_COST, CLOSE_HOUR, COFFEE_ENERGY, COFFEE_PRICE, ENERGY_EXTRA_MAX, ENERGY_MAX, RUSH_COST, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, SUPPLIER,
+  CATEGORIES, CHORE_COST, CLOSE_HOUR, COFFEE_ENERGY, COFFEE_PRICE, ENERGY_EXTRA_MAX, ENERGY_MAX, RUSH_COST, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, STAFF, STAFF_BY_ID, SUPPLIER, dayWage,
 } from './sim/data';
 import {
   advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, liveStanding, standingDraft, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame,
@@ -10,7 +10,8 @@ import {
   setPlanSlot, setPrice, stockValue, takeOutGarbage, unpackOrder,
 } from './sim/engine';
 import { answer, describe } from './sim/questions';
-import type { GameState, Presence, Report } from './sim/types';
+import { answerAsk, describeAsk, doneLine, hire, hireBlock, lastDay, letGo, member, moodWhy, moodWord, onShift, owedTo, paceWord, salesToCover, wagesPerDay } from './sim/staff';
+import type { GameState, Presence, Report, StaffId, StaffMember } from './sim/types';
 import ownerImg from './assets/owner.jpg';
 import { dayLong, dayName, hhmm, money, stamp } from './ui/format';
 import { productIcon } from './ui/icons';
@@ -46,6 +47,9 @@ let soDraft: { pid: string; qty: number; days: number[]; paused: boolean } | nul
 let popSlot: number | null = null;
 let popOrder: number | null = null;
 let shownTab: string | null = null;
+let staffOpen = false; // the Staff view inside the Shop tab
+let goConfirm: StaffId | null = null; // the "let go?" step for this person is open
+let goAt = 0; // when it opened: a double tap must not confirm it
 let shopDraft: string | null = null; // what is typed in the shop name box, kept across re-renders
 let pickedAt = 0; // when a shelf picker opened: a product tapped within a blink of that is a stray tap
 let boughtAt = 0; // when a shelf spot was bought: repeated taps right after are ignored
@@ -140,6 +144,11 @@ const portrait = (who: string) => {
 };
 /** The look (sprite name) of the customer whose question is on the card: the same face as the portrait. */
 const askerLook = () => { const v = describe(state, state.questions[0]); portrait(v.who); return FACE_OF[v.who] ?? null; };
+/** An employee's face. Until a painted portrait exists: a neutral stand-in with the first letter of the name, never somebody else's face. */
+const staffFace = (id: StaffId, cls = '') => {
+  const name = STAFF_BY_ID[id].name, url = faceUrl(id);
+  return url ? `<img class="portrait ${cls}" alt="${name}" src="${url}">` : `<div class="portrait sil ${cls}" role="img" aria-label="${name}"><b>${name[0]}</b><svg viewBox="0 0 64 64" fill="#8fa4bd"><circle cx="32" cy="24" r="12"/><path d="M8 64c0-16 10-24 24-24s24 8 24 24z"/></svg></div>`;
+};
 const ownerPortrait = `<img class="portrait small" alt="You, the owner" src="${ownerImg}">`;
 function renderHud() {
   const t = now();
@@ -182,7 +191,7 @@ const TAB_NAMES: Record<Tab, string> = { shop: 'Shop', shelves: 'Shelves', order
 
 function renderTabs() {
   const badge: Partial<Record<Tab, number>> = {
-    shop: (isOpenHour(now()) ? state.questions.length : 0) + state.lots.filter((l) => l.boxed).map((l) => l.orderId).filter((v, i, a) => a.indexOf(v) === i).length,
+    shop: (isOpenHour(now()) ? state.questions.length : 0) + (state.staffAsk ? 1 : 0) + state.lots.filter((l) => l.boxed).map((l) => l.orderId).filter((v, i, a) => a.indexOf(v) === i).length,
     stock: expiringSoon(state, now()).length,
   };
   $('tabs').innerHTML = (['shop', 'shelves', 'orders', 'stock', 'money'] as Tab[]).map((k) =>
@@ -208,14 +217,14 @@ const WARN = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="curren
 function renderPanel() {
   const p = $('panel');
   p.classList.toggle('collapsed', collapsed);
-  p.classList.toggle('tall', tab === 'shelves' || tab === 'orders' || tab === 'stock');
+  p.classList.toggle('tall', tab === 'shelves' || tab === 'orders' || tab === 'stock' || (tab === 'shop' && staffOpen));
   if (collapsed) { scene.setInset(70); shownTab = null; return; }
-  const view = tab + (tab === 'shelves' && selSlot !== null ? ':pick' : '');
+  const view = tab + (tab === 'shelves' && selSlot !== null ? ':pick' : tab === 'shop' && staffOpen ? ':staff' : '');
   const fresh = shownTab !== view;
   const keepScroll = fresh ? 0 : p.scrollTop;
   const typing = document.activeElement?.id === 'shopname' ? (document.activeElement as HTMLInputElement) : null;
   const caret = typing ? [typing.selectionStart, typing.selectionEnd] as const : null;
-  p.innerHTML = tab === 'shop' ? shopPanel() : tab === 'shelves' ? shelvesPanel() : tab === 'orders' ? ordersPanel() : tab === 'stock' ? stockPanel() : moneyPanel();
+  p.innerHTML = tab === 'shop' ? (staffOpen ? staffPanel() : shopPanel()) : tab === 'shelves' ? shelvesPanel() : tab === 'orders' ? ordersPanel() : tab === 'stock' ? stockPanel() : moneyPanel();
   p.scrollTop = keepScroll;
   if (caret) { const inp = document.getElementById('shopname') as HTMLInputElement | null; if (inp) { inp.focus({ preventScroll: true }); inp.setSelectionRange(caret[0], caret[1]); } }
   if (fresh) { shownTab = view; p.classList.remove('enter'); void p.offsetWidth; p.classList.add('enter'); }
@@ -283,6 +292,69 @@ function questionCard(): string {
     ${v.answers.map((a, i) => `<button class="ans a${i}" data-act="ans:${q.id}:${i}"><i class="aico">${ANS_ICONS[i]}</i><span>${a}</span>${CHEV}</button>`).join('')}</div>`;
 }
 
+// ----- employees -----
+const FACE_ICON = (mood: number) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9.500v.01M15 9.500v.01M8.500 ${mood >= 50 ? '14c1 1.600 2.200 2.300 3.500 2.300s2.500-.7 3.500-2.300' : mood >= 35 ? '15.500h7' : '16.500c1-1.600 2.200-2.300 3.500-2.300s2.500.7 3.500 2.300'}"/></svg>`;
+/** Same card as a customer's question, with the employee's face and job. */
+function askCard(open: boolean): string {
+  const a = state.staffAsk!, d = describeAsk(a);
+  if (!d) return '';
+  const two = d.answers.length === 2;
+  return `<div class="qcard"><div class="qtop">${staffFace(a.who)}<div class="qbody"><div class="qwho"><span class="qic">${PERSON}</span> ${d.job}<span class="qname"> · ${d.who}${open ? '' : ' left a note'}</span></div><div class="bubble tail">${d.text}</div></div></div>
+    ${d.answers.map((x, i) => `<button class="ans a${i}" data-act="sans:${a.id}:${i}"><i class="aico">${ANS_ICONS[two && i === 1 ? 2 : i]}</i><span>${x}</span>${CHEV}</button>`).join('')}</div>`;
+}
+/** The way in, on the Shop tab above the chores: who works here and what it costs, or that nobody does. */
+function staffRow(): string {
+  const t = now(), team = state.staff ?? [];
+  const leaving = team.find((m) => m.notice !== undefined), sad = team.find((m) => m.mood < 35);
+  const per = team.reduce((a, m) => a + dayWage(m.id), 0);
+  const names = team.map((m) => STAFF_BY_ID[m.id].name).join(', ');
+  const sub = !team.length ? 'You do everything yourself. See who you could hire.'
+    : `Wages ${money(per, 0)} a day` + (leaving ? ` · ${STAFF_BY_ID[leaving.id].name} leaves after ${lastDay(leaving)}` : sad ? ` · ${STAFF_BY_ID[sad.id].name} is ${moodWord(sad.mood).toLowerCase()}` : team.every((m) => m.from > t) ? ' · start at 07:00' : '');
+  return `<h2 class="sec">Staff</h2><div class="row staffrow">${team.length ? `<div class="faces">${team.map((m) => staffFace(m.id, 'mini')).join('')}</div>` : ''}<div class="grow"><b>${team.length ? names : 'Nobody works here yet'}</b><div class="sub">${sub}</div></div>
+    <button class="btn small act" data-act="staff">${team.length ? 'Staff' : 'See staff'}</button></div>`;
+}
+function hiredCard(m: StaffMember): string {
+  const t = now(), r = STAFF_BY_ID[m.id], started = m.days > 0;
+  const top = `<div class="dtop">${staffFace(m.id, 'mid')}<div class="grow"><b class="nm2">${r.name}</b><div class="sub">${r.job} · costs ${money(dayWage(m.id), 0)} a day</div>
+    ${started ? `<div class="moodl ${m.mood < 50 ? 'low' : ''}">${FACE_ICON(m.mood)}<b>${moodWord(m.mood)}</b><span>mood ${Math.round(m.mood)} of 100</span></div>` : `<div class="moodl"><b>${CLOCK} Starts ${m.from - t < 24 * HOUR_MS && new Date(m.from).getDate() === new Date(t).getDate() ? 'today' : 'tomorrow'} at 07:00</b></div>`}</div></div>`;
+  if (!started) return `<div class="card stf">${top}<div class="muted" style="margin-top:6px">Paid by days worked, with the weekly bills.</div><button class="btn ghost" data-act="letgo:${m.id}">Call it off</button></div>`;
+  const bills = nextBills(state, t), owed = owedTo(m);
+  let h = `<div class="card stf ${m.notice !== undefined ? 'leaving' : ''}">${top}
+    <div class="sbar ${m.mood < 50 ? 'low' : ''}" role="img" aria-label="Mood ${Math.round(m.mood)} of 100"><i style="width:${Math.max(3, m.mood)}%"></i></div>
+    <div class="why">${moodWhy(m, t)} ${paceWord(m.mood)}.</div>`;
+  if (m.notice !== undefined) h += `<div class="pausedbox"><div class="grow"><b>${WARN} Gave notice.</b> Last day: ${lastDay(m)}. The mood was very low for three days in a row.</div></div>`;
+  h += `<div class="facts"><div>${CHECK}<span>Since the last payday: ${lower(doneLine(m.id, m.done))}</span></div>
+    <div>${CLOCK}<span>${owed > 0 ? `Owed for ${m.owed} day${m.owed === 1 ? '' : 's'}: ${money(owed, 0)}. ` : ''}Payday ${bills.inDays === 1 ? 'is tomorrow' : `is ${new Date(t + bills.inDays * DAY_MS).toLocaleDateString('en-US', { weekday: 'long' })}`}, with the bills.</span></div></div>`;
+  if (goConfirm === m.id) {
+    const others = (state.staff ?? []).filter((o) => o.id !== m.id && o.days > 0).map((o) => STAFF_BY_ID[o.id].name);
+    h += `<div class="card confirm"><b>Let ${r.name} go today?</b><div class="sub">${owed > 0 ? `You pay the ${money(owed, 0)} owed now. ` : ''}Your reputation stays the same.${others.length ? ` ${others.join(' and ')} will not like it.` : ''} You can hire ${r.name} again after 7 days.</div>
+      <div class="two"><button class="btn" data-act="keep">Keep ${r.name}</button><button class="btn amberline" data-act="letgo:${m.id}">Let go${owed > 0 ? `<span class="en">pay ${money(owed, 0)}</span>` : ''}</button></div></div>`;
+  } else h += `<button class="btn ghost" data-act="askgo:${m.id}">Let ${r.name} go</button>`;
+  return h + '</div>';
+}
+const lower = (t: string) => t[0].toLowerCase() + t.slice(1);
+function hireCard(id: StaffId): string {
+  const t = now(), r = STAFF_BY_ID[id], block = hireBlock(state, t, id), bills = nextBills(state, t);
+  const tight = !block && state.cash < r.week + bills.total;
+  const today = new Date(t).getHours() < OPEN_HOUR;
+  return `<div class="card stf"><div class="dtop">${staffFace(id, 'mid')}<div class="grow"><b class="nm2">${r.name}</b><div class="sub">${r.job}</div><div class="cost"><b>${money(r.week, 0)} a week</b><span>costs ${money(dayWage(id), 0)} a day</span></div></div></div>
+    <ul class="does">${r.does.map((d) => `<li>${CHECK}<span>${d}</span></li>`).join('')}</ul>
+    <div class="why">${r.nature}</div>
+    <div class="why pay">${TREND}<span>Earns the wage back if the shop sells about <b>${money(salesToCover(state, id), 0)} more a day</b>, or if you use the time for something better.</span></div>
+    ${tight ? `<div class="why warnl">${WARN}<span>Careful: the next bills are ${money(bills.total, 0)} and you have ${money(state.cash, 0)}.</span></div>` : ''}
+    ${block ? `<div class="why warnl">${WARN}<span>${block}</span></div>` : ''}
+    <button class="btn primary slim" data-act="hire:${id}" ${block ? 'disabled' : ''}>Hire ${r.name}, from ${today ? 'today' : 'tomorrow'} 07:00</button></div>`;
+}
+function staffPanel(): string {
+  const t = now(), team = state.staff ?? [], per = wagesPerDay(state, t);
+  let h = head('Staff', team.length ? (per ? `Wages today: ${money(per, 0)}` : 'Nobody has started yet.') : 'You do everything yourself for now.', 'staffback');
+  h += `<div class="helpline">Hiring is free and takes no energy. The wage is paid with the weekly bills, by days worked. <b>Orders, prices and shelves stay your job.</b></div>`;
+  if (team.length) h += `<h2 class="sec">Working here</h2>` + team.map(hiredCard).join('');
+  const rest = STAFF.filter((r) => !member(state, r.id));
+  if (rest.length) h += `<h2 class="sec">${team.length ? 'You could also hire' : 'You could hire'}</h2>` + rest.map((r) => hireCard(r.id)).join('');
+  return h;
+}
+
 function shopPanel(): string {
   const t = now();
   const open = isOpenHour(t);
@@ -296,27 +368,31 @@ function shopPanel(): string {
     return h;
   }
   const hint = nextHint(state, t);
-  if (open && state.questions.length) h += questionCard();
+  const customerAsks = open && state.questions.length > 0, staffAsks = !customerAsks && !!state.staffAsk; // one card at a time: a customer goes first
+  if (customerAsks) h += questionCard();
+  else if (staffAsks) h += askCard(open);
   else h += hintCard();
-  if (!(open && state.questions.length)) h += `<div class="kv"><span>${open ? `Open until ${CLOSE_HOUR}:00` : `Closed. Opens ${String(OPEN_HOUR).padStart(2, '0')}:00`}</span><b>${tot.sales > 0 ? 'Today ' + money(tot.sales) : 'No sales yet today'}</b></div>`;
-  if (open && hint.id !== 'serve') {
+  if (!customerAsks) h += `<div class="kv"><span>${open ? `Open until ${CLOSE_HOUR}:00` : `Closed. Opens ${String(OPEN_HOUR).padStart(2, '0')}:00`}</span><b>${tot.sales > 0 ? 'Today ' + money(tot.sales) : 'No sales yet today'}</b></div>`;
+  if (open && (hint.id !== 'serve' || staffAsks)) {
     const n = rushSize(state, t);
     h += canServe(state, t)
-      ? `<div class="card"><div class="bubble sm">About ${n} customers are at the till. You can serve them yourself; it needs ${RUSH_COST} energy${state.energy < RUSH_COST ? ` (${energyWait(RUSH_COST)})` : ''}.</div>
+      ? `<div class="card"><div class="bubble sm">${onShift(state, 'tomas', t) ? `Tomás is at the till. Help out and about ${n} more customers get served; it needs` : `About ${n} customers are at the till. You can serve them yourself; it needs`} ${RUSH_COST} energy${state.energy < RUSH_COST ? ` (${energyWait(RUSH_COST)})` : ''}.</div>
         <button class="btn primary" data-act="serve" ${state.energy < RUSH_COST ? 'disabled' : ''}>Serve the queue · ${RUSH_COST} energy</button></div>`
       : `<div class="muted" style="margin:2px 0 8px">You already served the queue this hour.</div>`;
   }
   h += coffeeRow();
+  h += staffRow();
   h += `<h2 class="sec">Chores</h2>`;
-  h += choreRow('Clean the floors', state.dirt >= 5 ? `Dirt ${Math.round(state.dirt)}%` : 'Spotless', state.dirt >= 5, 'clean', 'Clean');
-  h += choreRow('Take out the garbage', state.garbage >= 5 ? `Garbage ${Math.round(state.garbage)}%` : 'Nothing to take out', state.garbage >= 5, 'garbage', 'Take out');
+  const works = (id: StaffId) => { const m = member(state, id); return !!m && m.from <= t; }, gus = works('gus') ? ' · Gus does this' : '';
+  h += choreRow('Clean the floors', (state.dirt >= 5 ? `Dirt ${Math.round(state.dirt)}%` : 'Spotless') + gus, state.dirt >= 5, 'clean', 'Clean');
+  h += choreRow('Take out the garbage', (state.garbage >= 5 ? `Garbage ${Math.round(state.garbage)}%` : 'Nothing to take out') + gus, state.garbage >= 5, 'garbage', 'Take out');
   const boxed = [...new Set(state.lots.filter((l) => l.boxed).map((l) => l.orderId))];
   if (boxed.length) {
     for (const id of boxed) {
       const names = state.lots.filter((l) => l.orderId === id && l.boxed).map((l) => PRODUCT_BY_ID[l.pid].name).join(', ');
-      h += choreRow(`Unpack delivery #${id}`, `${names}. It cannot be sold until unpacked.`, true, `unpack:${id}`, 'Unpack');
+      h += choreRow(`Unpack delivery #${id}`, `${names}. ${works('priya') ? (open ? 'Priya is on it.' : 'Priya unpacks it in the morning.') : 'It cannot be sold until unpacked.'}`, true, `unpack:${id}`, 'Unpack');
     }
-  } else h += `<div class="row"><div class="grow"><b>Deliveries</b><div class="sub">Nothing waiting in boxes.</div></div></div>`;
+  } else h += `<div class="row"><div class="grow"><b>Deliveries</b><div class="sub">Nothing waiting in boxes.${works('priya') ? ' Priya unpacks what arrives.' : ''}</div></div></div>`;
   h += requestsBlock();
   return h;
 }
@@ -467,7 +543,7 @@ function ordersPanel(): string {
   const counts: Record<string, number> = {};
   for (const p of PRODUCTS) if ((draft[p.id] ?? 0) > 0) counts[p.cat] = (counts[p.cat] ?? 0) + 1;
   if (soEdit) return head('Repeat order', 'Placed for you every morning at 06:00.', 'soclose') + standingEditor(soEdit);
-  let h = head(SUPPLIER.name, 'You pay now. Boxes arrive later and need unpacking in the Shop tab.');
+  let h = head(SUPPLIER.name, `You pay now. Boxes arrive later${member(state, 'priya') ? ' and Priya unpacks them.' : ' and need unpacking in the Shop tab.'}`);
   h += `<div class="deal">${nextTier ? `Spend ${money(nextTier.min, 0)} to save ${nextTier.pct}%. You are at ${money(q.gross, 0)}.` : `Best discount reached: you save ${q.pct}%.`}
     <div class="sbar teal"><i style="width:${Math.min(100, (q.gross / 800) * 100)}%"></i></div></div>`;
   h += standingSection();
@@ -530,11 +606,12 @@ function moneyPanel(): string {
   let h = head('Money');
   h += `<div class="tiles">
     <div class="tile big"><i class="tic gold">${COIN}</i><div><span>Cash</span><b class="${state.cash < 0 ? 'neg' : ''}">${money(state.cash)}</b></div></div>
-    <div class="tile"><i class="tic ${tot.profit < 0 ? 'red' : 'green'}">${TREND}</i><div><span>Profit today</span><b class="${tot.profit < 0 ? 'neg' : 'pos'}">${tot.profit < 0 ? '−' : '+'}${money(Math.abs(tot.profit))}</b></div></div>
+    <div class="tile"><i class="tic ${tot.profit < 0 ? 'red' : 'green'}">${TREND}</i><div><span>Profit today${state.today.wages ? `, after ${money(state.today.wages, 0)} wages` : ''}</span><b class="${tot.profit < 0 ? 'neg' : 'pos'}">${tot.profit < 0 ? '−' : '+'}${money(Math.abs(tot.profit))}</b></div></div>
     <div class="tile"><i class="tic">${BAG}</i><div><span>Sales today</span><b>${money(tot.sales)}</b></div></div>
-    <div class="tile"><i class="tic">${BOX}</i><div><span>Stock on hand</span><b>${money(stockValue(state))}</b></div></div>
+    <div class="tile"><i class="tic">${BOX}</i><div><span>Stock on hand</span><b>${money(stockValue(state), stockValue(state) >= 10_000 ? 0 : 2)}</b></div></div>
     <div class="tile"><i class="tic">${STAR}</i><div><span>Reputation</span><b>${Math.round(state.rep)} / 100</b></div></div></div>
-    <div class="card bill"><div><b>Next bills: ${money(bills.total)}</b><div class="sub">Rent and electricity, due in ${bills.inDays} day${bills.inDays === 1 ? '' : 's'}</div></div><span class="chip2 ${covered ? 'gain' : 'lossc'}">${covered ? `${CHECK} Cash covers it` : 'Not enough cash yet'}</span></div>
+    <div class="card bill"><div><b>Next bills: ${money(bills.total)}</b><div class="sub">${bills.wages.length ? `Rent and electricity ${money(bills.fixed, 0)}, wages ${money(bills.total - bills.fixed, 0)}` : 'Rent and electricity'}, due in ${bills.inDays} day${bills.inDays === 1 ? '' : 's'}</div></div><span class="chip2 ${covered ? 'gain' : 'lossc'}">${covered ? `${CHECK} Cash covers it` : 'Not enough cash yet'}</span></div>
+    ${state.staff?.length ? `<div class="card wages"><div class="grow"><b>Wages: ${money(wagesPerDay(state, t), 0)} a day</b>${bills.wages.map((w) => `<div class="kv"><span>${w.name}, ${w.days} day${w.days === 1 ? '' : 's'} by payday</span><b>${money(w.amount, 0)}</b></div>`).join('')}<div class="muted">Already taken off the profit of each day worked.</div></div><button class="btn small" data-act="staff">Staff</button></div>` : ''}
     ${od !== null ? `<div class="banner red inline"><b>Overdraft: ${od} day${od === 1 ? '' : 's'} left.</b> The bank charges 0.5% a day. Get above $0 or the shop goes bankrupt.</div>` : ''}
     <h2 class="sec">Sales, last days</h2>
     <div class="chart">${days.map((d) => `<div class="c"><div class="b ${d.soldOut.length ? 'out' : ''}" style="height:${Math.max(3, (d.sales / max) * 78)}px" title="${money(d.sales, 0)}"></div>${dayName(d.ts).slice(0, 2)}</div>`).join('')}</div>
@@ -589,8 +666,9 @@ function ln(a: string, b = '', cls = '') { return `<div class="ln ${cls}"><span>
 function reportHtml(r: Report): string {
   const lost = r.lost;
   const wasteCost = r.expired.reduce((a, e) => a + e.cost, 0);
-  const billsTotal = r.bills.reduce((a, b) => a + b.amount, 0);
-  const profit = r.sales - r.cogs - wasteCost - billsTotal - r.interest;
+  const billsTotal = r.bills.filter((b) => !b.wage).reduce((a, b) => a + b.amount, 0); // wages count on the day worked (r.wages), not on payday
+  const wages = r.wages ?? 0;
+  const profit = r.sales - r.cogs - wasteCost - billsTotal - wages - r.interest;
   const d = r.cashEnd - r.cashStart;
   let h = `<div class="receipt"><h1>WHILE YOU WERE AWAY</h1><div class="c">${stamp(r.fromTs)} → ${stamp(r.toTs)}</div><div class="c">${r.hours} hours · ${(r.hours / 24).toFixed(1)} days</div>
     <div class="rsum"><div><span>Sales</span><b>${money(r.sales, 0)}</b></div><div><span>Profit</span><b class="${profit < 0 ? 'loss' : ''}">${profit < 0 ? '−' : '+'}${money(Math.abs(profit), 0)}</b></div><div><span>Cash now</span><b>${money(r.cashEnd, 0)}</b></div></div><hr>`;
@@ -634,6 +712,13 @@ function reportHtml(r: Report): string {
     if (spent > 0) h += ln('Bought by repeat orders', '-' + money(spent), 'big');
     h += '<hr>';
   }
+  const did = STAFF.filter((x) => (r.staff?.[x.id]?.days ?? 0) > 0);
+  if (did.length || r.staffNews?.length) {
+    h += `<div>YOUR STAFF</div>`;
+    for (const x of did) { const d = r.staff![x.id]!; h += `<div class="stl"><b>${x.name}, ${d.days} day${d.days === 1 ? '' : 's'}.</b> ${doneLine(x.id, d)}</div>`; }
+    for (const n of r.staffNews ?? []) h += `<div class="warn">${n}</div>`;
+    h += '<hr>';
+  }
   if (r.bills.length) {
     h += `<div>BILLS PAID</div>`;
     for (const b of r.bills) h += ln(`${b.name} (${dayName(b.ts)})`, '-' + money(b.amount));
@@ -654,13 +739,19 @@ function reportHtml(r: Report): string {
   for (const x of r.handled ?? []) if (!(id => reqs.some(([k]) => k === id))(x.id)) h += `<div class="note">Requests for ${(PRODUCT_BY_ID[REQUEST_ITEMS.find((q) => q.id === x.id)?.pid ?? '']?.name ?? x.id).toLowerCase()}: handled, ${x.sold} sold since.</div>`;
   if (r.questionsLeft) h += ln('Questions left at the till', String(r.questionsLeft));
   h += `<div class="note">${REQUEST_RULE}</div>`;
-  if (r.deliveries.length) h += `<div class="warn" style="margin-top:6px">${r.deliveries.length} deliver${r.deliveries.length === 1 ? 'y' : 'ies'} arrived in boxes. Unpack them in the Shop tab.</div>`;
+  if (r.deliveries.length) {
+    const boxed = new Set(state.lots.filter((l) => l.boxed).map((l) => l.orderId)), left = r.deliveries.filter((x) => boxed.has(x.orderId)).length, n = r.deliveries.length;
+    if (r.staff?.priya?.unpacked) h += `<div class="note" style="margin-top:6px">${n} deliver${n === 1 ? 'y' : 'ies'} arrived${left ? `, ${left} still in boxes` : ', all unpacked'}.</div>`;
+    else h += `<div class="warn" style="margin-top:6px">${n} deliver${n === 1 ? 'y' : 'ies'} arrived in boxes. Unpack them in the Shop tab.</div>`;
+  }
   h += '<hr>';
   h += `<div>PROFIT</div>` + ln('Sales', money(r.sales)) + ln('Goods sold (what they cost you)', '-' + money(r.cogs), 'loss');
   if (wasteCost > 0) h += ln('Goods thrown out', '-' + money(wasteCost), 'loss');
   if (billsTotal > 0) h += ln('Bills', '-' + money(billsTotal));
+  if (wages > 0) h += ln('Wages for the days worked', '-' + money(wages));
   if (r.interest > 0) h += ln('Interest', '-' + money(r.interest), 'loss');
   h += ln('PROFIT', money(profit), 'big' + (profit < 0 ? ' loss' : ''));
+  if (wages > 0) h += `<div class="note">Wages count on the day worked. The money leaves on payday, with the bills.</div>`;
   if (r.starterNote) h += `<div class="note">Your starter stock was a gift; it still counts as cost.</div>`;
   h += '<hr>';
   h += `<div>CASH</div>` + ln('Cash before', money(r.cashStart)) + ln('Cash now', money(r.cashEnd), 'big') + ln('Cash change', (d >= 0 ? '+' : '') + money(d), d < 0 ? 'loss' : '');
@@ -678,7 +769,7 @@ function bankruptHtml(): string {
     <div class="big">WHAT WENT WRONG</div>
     ${b.reasons.map((r, i) => `<div style="margin:6px 0">${i + 1}. ${r}</div>`).join('')}<hr>
     ${ln('Days trading', String(L.days))}${ln('Sales', money(L.sales))}${ln('Goods thrown away', '-' + money(L.waste), 'loss')}
-    ${ln('Lost to empty shelves', '-' + money(L.lost), 'loss')}${ln('Bills', '-' + money(L.bills))}${ln('Interest', '-' + money(L.interest), 'loss')}
+    ${ln('Lost to empty shelves', '-' + money(L.lost), 'loss')}${ln('Bills', '-' + money(L.bills))}${L.wages ? ln('Wages', '-' + money(L.wages)) : ''}${ln('Interest', '-' + money(L.interest), 'loss')}
     <hr><div class="note">You were below $0 for 7 days and could not get back above it.</div>
     <button class="btn primary" data-act="restart">Start again with $3,000</button></div>`;
 }
@@ -703,7 +794,7 @@ function afterAdvance(presence: Presence, steps: number) {
   if (state.bankrupt) { overlay = 'bankrupt'; }
   else if (presence === 'away' && state.report) {
     const r = state.report;
-    const worth = r.sales > 0 || r.lost > 0 || r.expired.length || r.bills.length || r.deliveries.length || r.questionsLeft || Object.keys(r.requests).length || r.hours >= 3;
+    const worth = r.sales > 0 || r.lost > 0 || r.expired.length || r.bills.length || r.deliveries.length || r.questionsLeft || Object.keys(r.requests).length || r.staffNews?.length || r.hours >= 3;
     if (worth) { r.starterNote = !state.starterNoteShown; state.starterNoteShown = true; pendingReport = r; overlay = 'report'; }
     state.report = null;
   } else state.report = null;
@@ -734,7 +825,7 @@ function spotTap(i: number) {
     refresh(); $('panel').scrollTop = 0;
   } else flash(`Buy shelf spot ${state.plan.length + 1} first. They open in order.`);
 }
-function resetViews() { selSlot = null; buyConfirm = false; soEdit = null; soDraft = null; }
+function resetViews() { selSlot = null; buyConfirm = false; soEdit = null; soDraft = null; staffOpen = false; goConfirm = null; }
 
 document.addEventListener('input', (ev) => { const t = ev.target as HTMLElement; if (t.id === 'shopname') shopDraft = (t as HTMLInputElement).value; });
 
@@ -763,6 +854,14 @@ document.addEventListener('click', (ev) => {
     case 'garbage': { const r = takeOutGarbage(state, t); if (r.ok) scene.ownerWalk('garbage'); msg = r.msg; break; }
     case 'unpack': { const r = unpackOrder(state, t, Number(a)); if (r.ok) scene.ownerWalk('unpack'); msg = r.msg; break; }
     case 'ans': msg = answer(state, Number(a), Number(b), t); break;
+    // employees
+    case 'staff': tab = 'shop'; collapsed = false; resetViews(); staffOpen = true; toTop = true; break;
+    case 'staffback': resetViews(); toTop = true; break;
+    case 'hire': { const r = hire(state, t, a as StaffId); msg = r.msg; if (r.ok) { toTop = true; boughtAt = Date.now(); } break; } // (the cards move up: a second tap must not land on another button)
+    case 'askgo': goConfirm = a as StaffId; goAt = Date.now(); break;
+    case 'keep': goConfirm = null; break;
+    case 'letgo': if (goConfirm === a && since(goAt)) return; msg = letGo(state, t, a as StaffId).msg; goConfirm = null; toTop = true; boughtAt = Date.now(); break;
+    case 'sans': msg = answerAsk(state, Number(a), Number(b), t); break;
     case 'dismissReq': msg = dismissRequest(state, a).msg; break;
     case 'price': { const pid = a; setPrice(state, pid, state.prices[pid] + Number(b)); break; }
     case 'fixprice': { tab = 'shelves'; collapsed = false; resetViews(); const i = state.plan.indexOf(a); selSlot = i >= 0 ? i : null; toTop = true; break; }

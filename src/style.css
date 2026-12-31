@@ -299,7 +299,7 @@ body { letter-spacing: .1px; }
 .btn { background: linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,.08)); border: 1px solid rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.14); border-radius: 16px; color: #eef4f8; }
 .btn.primary { background: var(--orange-grad); color: #2a1604; border: 0; box-shadow: 0 6px 18px rgba(220, 130, 20, .35), inset 0 1px 0 rgba(255,255,255,.45); border-radius: 18px; }
 .btn.teal { background: var(--teal-grad); color: #fff; border: 0; box-shadow: inset 0 1px 0 rgba(255,255,255,.3); }
-.btn.x { border-radius: 50%; width: 46px; min-width: 46px; height: 46px; min-height: 46px; padding: 0; background: rgba(255,255,255,.12); }
+.btn.x { border-radius: 50%; width: 48px; min-width: 48px; height: 48px; min-height: 48px; padding: 0; background: rgba(255,255,255,.12); }
 .btn.ghost { background: linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,.06)); }
 .card { background: linear-gradient(180deg, rgba(255,255,255,.1), rgba(255,255,255,.05)); border: 1px solid rgba(255,255,255,.12); border-radius: 20px; box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
 .helpline, .deal, .tile, .ocard, .spot, .pcard { box-shadow: inset 0 1px 0 rgba(255,255,255,.1); }
@@ -499,3 +499,22 @@ body { letter-spacing: .1px; }
 
 .stage .pp .wk { background-repeat: no-repeat; }
 .stage .clipl { position: absolute; pointer-events: none; }
+
+/* ===== employees ===== */
+.portrait.mid { width: 76px; height: 76px; border-radius: 20px; align-self: flex-start; }
+.portrait.mini { width: 40px; height: 40px; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+.portrait.sil { position: relative; } .portrait.sil b { position: absolute; z-index: 1; left: 0; right: 0; bottom: 4px; text-align: center; color: #0d1a2a; font-size: 18px; font-weight: 800; }
+.portrait.sil svg { width: 86%; height: 86%; }
+.staffrow .faces { display: flex; flex: none; } .staffrow .faces .portrait + .portrait { margin-left: -14px; }
+.card.stf { padding: 12px; } .card.stf .nm2 { font-size: 18px; } .card.stf .sub { font-size: 14px; color: var(--muted); line-height: 1.3; }
+.card.stf .cost { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 3px; } .card.stf .cost b { font-size: 16px; color: #ffd28a; } .card.stf .cost span { font-size: 14px; color: var(--text); }
+.card.stf .does { list-style: none; margin: 10px 0 6px; padding: 0; display: flex; flex-direction: column; gap: 5px; } .card.stf .does li { display: flex; gap: 8px; font-size: 15px; line-height: 1.3; } .card.stf .does .ico { margin-top: 2px; color: #6fe9b0; }
+.card.stf .why { font-size: 14px; line-height: 1.35; color: #cfdbe4; margin-top: 6px; } .card.stf .why.pay, .card.stf .why.warnl { display: flex; gap: 8px; align-items: flex-start; } .card.stf .why.pay .ico { width: 18px; height: 18px; margin-top: 1px; color: #ffd28a; } .card.stf .why.warnl { color: #ffd28a; font-weight: 700; } .card.stf .why.warnl .ico { margin-top: 2px; }
+.card.stf > .btn { margin-top: 10px; }
+.moodl { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; margin-top: 4px; font-size: 13px; color: var(--muted); } .moodl .ico { width: 22px; height: 22px; color: #6fe9b0; } .moodl .ico.sm { width: 16px; height: 16px; color: inherit; } .moodl b { font-size: 15px; color: var(--text); } .moodl.low .ico { color: #ffd28a; }
+.card.stf .sbar { margin-top: 10px; } .card.stf.leaving { border-color: rgba(255,196,64,.55); } .card.stf .pausedbox { font-size: 14px; line-height: 1.35; } .card.stf .pausedbox .ico { vertical-align: -2px; }
+.card.stf .facts .ico { flex: none; } .card.stf .card.confirm { margin: 10px 0 0; border-color: rgba(246,169,58,.6); } .btn.amberline { border: 2px solid #ffb44a; color: #ffd28a; }
+.card.wages { display: flex; gap: 10px; align-items: center; } .card.wages .grow { flex: 1; min-width: 0; } .card.wages .kv { font-size: 14px; padding: 2px 0; }
+.receipt .stl { font-weight: 500; font-size: 13px; margin: 3px 0; } .receipt .stl b { font-weight: 800; font-size: 14px; }
+.tiles { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .tile b { white-space: nowrap; } .tile:not(.big) b { font-size: clamp(17px, 5.2vw, 22px); }
+.card.bill .chip2 { flex: none; } .two .btn .en { display: block; }

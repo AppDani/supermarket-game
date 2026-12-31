@@ -64,6 +64,8 @@ const drop = (s: GameState, id: StaffId) => {
   if (s.staffAsk?.who === id) s.staffAsk = undefined;
 };
 
+/** The last day somebody who gave notice works. */
+export const lastDay = (m: StaffMember) => weekday((m.notice ?? 0) - DAY_MS);
 export const owedTo = (m: StaffMember) => cents(m.owed * dayWage(m.id));
 
 /** Let somebody go now: the days owed are paid at once, the others do not like it. Before the first day it is free. */
