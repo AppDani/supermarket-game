@@ -194,7 +194,7 @@ Step 1 only: the tiny shop, alone, with 8 products, as a fixed painted picture (
 
 **Customer requests (you, 2026-12-30).** The list shows each request with how many customers asked and when, and where it stands: not stocked yet, ordered, delivered but in boxes, in the back room, planned for tomorrow, on the shelf, or "we do not sell this". Only requests with something left to do have an action (Order it, Stock it, Unpack it, Dismiss). A request clears itself once its product has been on the shelf, in stock, for a full day, and the list says how many sold since. The reputation rule for repeated requests is unchanged.
 
-**Standing orders (you, 2026-12-30).** Per product: an amount, a supplier, and the days (every day or chosen weekdays). The order is placed at 06:00 each shop day at the normal price, paid then, with the normal lead time (fresh next morning, others about 2 days). It also runs while you are away, hour by hour in the same way. No energy, no discount. If cash cannot pay for the whole order, that day's order is skipped (never an overdraft, never a partial order) and the report says so. You can pause, change or cancel at any time; changes start with the next 06:00 run. Reports list what standing orders bought and what they cost, and skipped runs. One standing order per product; one supplier for now.
+**Repeat orders (you, 2026-12-30).** Per product: an amount, a supplier, and the days (every day or chosen weekdays). The order is placed at 06:00 each shop day at the normal price, paid then, with the normal lead time (fresh next morning, others about 2 days). It also runs while you are away, hour by hour in the same way. No energy, no discount. If cash cannot pay for the whole order, that day's order is skipped (never an overdraft, never a partial order) and the report says so. You can pause, change or cancel at any time; changes start with the next 06:00 run. Reports list what standing orders bought and what they cost, and skipped runs. One standing order per product; one supplier for now.
 
 **Expiry made visible (you, 2026-12-30).** Stock is kept in batches with an expiry time and the oldest batch is sold first. A batch that arrives at 07:00 and lasts N days is thrown out at 07:00 on day N. Every product card shows its shelf life ("Lasts 4 days" or "Long life"); the Stock (back room) tab lists batches, soonest first, with badges for goods that expire today or tomorrow; ordering shows "Will last until <day>"; the hint on the main screen suggests lowering the price when a lot is about to expire; reports show what was thrown away and what it cost.
 
@@ -354,3 +354,10 @@ A player who buys only from Marta by repeat order and never bargains ends 2.0% (
 **Art.** Four portraits of 256 px (40 KB in all, `scripts/still-art.mjs <name> face`), each loaded when a screen shows it. Nobody new walks around the shop.
 
 **Checks.** `tests/suppliers.test.ts`, `tests/rival.test.ts`, `e2e/market.mjs` (played for real, with a save made on the live version before this step), `e2e/v21.mjs` (shots and layout at 390 and 360 px).
+
+**After a playtest (2027-01-01).**
+- The entrance of a panel plays when a panel or a tab opens or the player moves to another view in it (a shelf, another supplier, the talk, back). A change of amount, price, day or filter, an answer and the regular refresh redraw without it. The skip-ahead window follows the same rule.
+- The bar at the bottom of a panel (order total, Shelves "Done") is solid; what scrolls under it fades out in the 16 px above it.
+- Order cards: "$0.28 dearer" or "$0.86 cheaper" (than normal), "+$0.82 profit", and the arrival as "Fri 07:00" with the full sentence as its label. One line each at 360 px.
+- One name everywhere the player reads it: repeat orders.
+- `e2e/v22.mjs` checks all of this, the opacity on every frame for 400 ms after a tap, and takes the shots.
