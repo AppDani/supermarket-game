@@ -39,7 +39,7 @@ const inOpen = (x, y) => OPEN.some(([x0, x1, y0, y1]) => x >= x0 && x <= x1 && y
 const bad = []; let samples = 0, onOpen = 0;
 const sampleAll = async () => {
   const ppl = await page.evaluate(() => [...document.querySelectorAll('.stage .pp')].filter((e) => !e.classList.contains('gone') && getComputedStyle(e).opacity > 0.5).map((e) => {
-    const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(e.style.transform); return m ? { x: +m[1], y: +m[2], z: +e.style.zIndex, o: e.querySelector('.wk') ? 'owner' : 'p' } : null; }).filter(Boolean));
+    const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(e.style.transform); return m ? { x: +m[1], y: +m[2], z: +e.style.zIndex, o: e.querySelector('.wk:not(.cw)') ? 'owner' : 'p' } : null; }).filter(Boolean));
   for (const p of ppl) { samples++; if (!inOpen(p.x, p.y)) continue; onOpen++;
     const probe = [[p.x, p.y - 3], [p.x, p.y - 9], [p.x - 6, p.y - 5], [p.x + 6, p.y - 5], [p.x, p.y - 16], [p.x, p.y - 26]];
     const h = await page.evaluate(({ probe, toClient, z }) => { const f = eval(toClient); return probe.some(([ax, ay]) => { const [cx, cy] = f(ax, ay); return document.elementsFromPoint(cx, cy).some((e) => e.classList.contains('piece') && Number(e.style.zIndex) > z); }); }, { probe, toClient, z: p.z });

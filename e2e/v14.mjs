@@ -24,7 +24,7 @@ const strip = async (name, act, n, gap, zoom) => {
   for (let i = 0; i < n; i++) {
     const o = await owner();
     if (o) { await sc((p) => window.__shop.scene.focusArt(p.x, p.y - 30, p.z), { ...o, z: zoom }); await page.waitForTimeout(120);
-      const r = await sc(() => { const e = document.querySelector('.stage .pp .wk'); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width * 0.5, y: b.bottom, h: b.height }; });
+      const r = await sc(() => { const e = document.querySelector('.stage .pp .wk:not(.cw)'); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left + b.width * 0.5, y: b.bottom, h: b.height }; });
       if (r) { const w = 170, h = 230, x = Math.max(0, Math.min(390 - w, r.x - w / 2)), y = Math.max(0, Math.min(844 - h, r.y - h * 0.8)); frames.push((await page.screenshot({ clip: { x, y, width: w, height: h } })).toString('base64')); } }
     await page.waitForTimeout(gap);
   }

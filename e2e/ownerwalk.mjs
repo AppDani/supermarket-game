@@ -15,12 +15,12 @@ await page.evaluate(() => { const h = window.__shop; h.state.questions = []; h.s
 await page.waitForTimeout(600);
 check('cashier is on show before the chore', await page.evaluate(() => !document.querySelector('.stage .pp .hd').closest('.pp').classList.contains('gone')));
 await page.locator('[data-act="clean"]').first().click({ force: true });
-const sample = () => page.evaluate(() => { const w = document.querySelector('.stage .pp .wk'); if (!w) return null; return { pos: w.style.backgroundPositionX, tf: w.style.transform, mv: w.closest('.pp').dataset.mv, tr: w.closest('.pp').style.transform }; });
+const sample = () => page.evaluate(() => { const w = document.querySelector('.stage .pp .wk:not(.cw)'); if (!w) return null; return { pos: w.style.backgroundPositionX, tf: w.style.transform, mv: w.closest('.pp').dataset.mv, tr: w.closest('.pp').style.transform }; });
 let cashGone = false, sheetW = 0;
 const seen = new Set(); const flips = new Set(); const mvs = new Set(); let first = null;
 for (let i = 0; i < 90; i++) { await page.waitForTimeout(100); const s = await sample(); if (!s) { if (first) break; continue; } first ??= s;
   if (!cashGone) cashGone = await page.evaluate(() => document.querySelector('.stage .pp .hd').closest('.pp').classList.contains('gone'));
-  if (!sheetW) sheetW = await page.evaluate(async () => { const m = /url\("?([^")]+)"?\)/.exec(document.querySelector('.stage .pp .wk').style.backgroundImage); const i = new Image(); i.src = m[1]; await i.decode(); return i.naturalWidth * 1000 + i.naturalHeight; });
+  if (!sheetW) sheetW = await page.evaluate(async () => { const m = /url\("?([^")]+)"?\)/.exec(document.querySelector('.stage .pp .wk:not(.cw)').style.backgroundImage); const i = new Image(); i.src = m[1]; await i.decode(); return i.naturalWidth * 1000 + i.naturalHeight; });
   seen.add(s.pos); flips.add(/scale\(-/.test(s.tf) ? 'mirrored' : 'normal'); mvs.add(s.mv); }
 check('the walk sheet element appears', first !== null);
 check('several different frames are shown while she walks', seen.size >= 6, [...seen].join(' '));
@@ -28,8 +28,8 @@ check('she is drawn both ways round (mirrored for the other direction)', flips.s
 check('she stands (frame 0) at the dirt and walks in between', mvs.has('0') && mvs.has('1'), [...mvs].join());
 check('the cashier faded out while she was away', cashGone);
 check('the walk sheet is a real 12-frame image (2340 x 480)', sheetW === 2340480, String(sheetW));
-for (let i = 0; i < 100 && await page.evaluate(() => !!document.querySelector('.stage .pp .wk')); i++) await page.waitForTimeout(100); // (the trip length depends on where the dirt is)
+for (let i = 0; i < 100 && await page.evaluate(() => !!document.querySelector('.stage .pp .wk:not(.cw)')); i++) await page.waitForTimeout(100); // (the trip length depends on where the dirt is)
 await page.waitForTimeout(800);
-check('the owner element is gone and the cashier is back', await page.evaluate(() => !document.querySelector('.stage .pp .wk') && !document.querySelector('.stage .pp .hd').closest('.pp').classList.contains('gone')));
+check('the owner element is gone and the cashier is back', await page.evaluate(() => !document.querySelector('.stage .pp .wk:not(.cw)') && !document.querySelector('.stage .pp .hd').closest('.pp').classList.contains('gone')));
 check('no console errors', errors.length === 0, errors.join(' | '));
 await browser.close(); process.exit(fails ? 1 : 0);

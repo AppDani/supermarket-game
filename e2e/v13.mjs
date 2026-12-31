@@ -14,7 +14,7 @@ await page.locator('[data-act="open"]').first().click({ force: true }); await pa
 const sc = (f, a) => page.evaluate(f, a);
 await page.addStyleTag({ content: '#toast { display: none !important; }' });
 const prep = async () => { await sc(() => { const h = window.__shop; h.state.questions = []; h.state.panHint = true; h.state.dirt = 80; h.state.energy = 100; h.refresh(); }); await sc(() => { document.querySelector('#tabs button.on')?.click(); }); await page.waitForTimeout(700); };
-const owner = () => sc(() => { const e = document.querySelector('.stage .pp .wk'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width * 0.56, y: r.bottom, h: r.height, mv: e.closest('.pp').dataset.mv }; });
+const owner = () => sc(() => { const e = document.querySelector('.stage .pp .wk:not(.cw)'); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width * 0.56, y: r.bottom, h: r.height, mv: e.closest('.pp').dataset.mv }; });
 const startChore = async () => { await sc(() => window.__shop.show('shop')); await page.waitForTimeout(400); await page.locator('[data-act="clean"]').first().click({ force: true }); await sc(() => { document.querySelector('#tabs button.on')?.click(); }); };
 // 1. unzoomed, mid-walk
 await prep(); await startChore(); await page.waitForTimeout(1200);

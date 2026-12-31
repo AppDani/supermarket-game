@@ -6,6 +6,7 @@ import emptyHiUrl from '../art/shop-empty-hi.webp';
 import fullHiUrl from '../art/shop-full-hi.webp';
 import walkUrl from '../art/owner-walk.webp';
 import { frameAt, OWNER_WALK, phaseStep, speedForCycle } from './walkcycle';
+import { WALKS } from './walksheets';
 import { camToGeo, clampCam, homeCam, panBy, toArt, zoomAt, ZOOM_MAX, type Cam, type CamView, type Geo } from './camera';
 import { productIcon } from '../ui/icons';
 import {
@@ -15,6 +16,7 @@ import {
 
 const PEOPLE = import.meta.glob('../art/people/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 const spriteUrl = (n: string) => PEOPLE[`../art/people/${n}.webp`];
+const walkUrlOf = (n: string) => PEOPLE[`../art/people/${n}-walk.webp`];
 
 export interface ViewOpts {
   shelves: (string | null)[]; // what is on the shelves now (one entry per owned spot)
@@ -54,7 +56,8 @@ interface Walker {
   el: HTMLElement; img: HTMLElement; sh: HTMLElement; sprite: string; x: number; y: number; route: Node[]; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out' | 'owner' | 'ask';
   wait: number; speed: number; bob: number; inside: boolean; spot: number; hold: number; face: 1 | -1; moving: boolean;
   v: number; ph: number; ph0: number; fs: number; // current speed, step phase, personal phase, smooth facing (-1..1)
-  cyc?: number; // the owner walking with real frames: position in the walk cycle (in cycles)
+  cyc?: number; // walking with real frames: position in the walk cycle (in cycles)
+  wk?: HTMLElement; walking?: boolean; // a customer's walk layer (made once the sheet is loaded); true while it, not the standing picture, is shown
 }
 
 // walking nodes on the floor, along the front wall; stands hang off them
@@ -101,6 +104,8 @@ export class ShopView {
   private cache = { dirt: -1, garbage: -1, boxes: -1, name: '', open: null as boolean | null, hour: -1 };
   private inset = 70;
   private spawnIn = 3;
+  /** Customers whose walk sheet has loaded (they walk with real frames; everybody else keeps the old bounce until theirs is ready). */
+  walksReady = new Set<string>();
   private asking: string | null = null;
   private rushWait = 0; // rush customers still waiting for a free look
   private last = performance.now();
@@ -172,6 +177,7 @@ export class ShopView {
     this.resize();
     requestAnimationFrame(() => this.stage.classList.add('anim'));
     requestAnimationFrame((t) => this.loop(t));
+    this.loadWalks();
   }
 
   // ---- framing, pan and zoom ----
@@ -475,10 +481,11 @@ export class ShopView {
     else if (queue) { if (!this.queueFree()) return null; }
     else if (!this.freeStands().length) { if (!this.queueFree()) return null; queue = true; }
     const sprite = look ?? free[Math.floor(Math.random() * free.length)];
-    const speed = 34 + Math.random() * 22;
+    const ws = WALKS[sprite];
+    const speed = ws ? (ws.cycleDist / ws.cycleSec) * (1 + Math.random() * 0.45) : 34 + Math.random() * 22; // feet cover the floor as the video's steps do (shorter steps, slower walk for haddad and okafor)
     const w = {
       sprite, x: STREET_START[0], y: STREET_START[1], route: [] as Node[], stage: 'in', wait: 0, speed, bob: 0, inside: false, spot: -1, hold: 0, face: 1, moving: false,
-      v: 0, ph: Math.random() * 6.28, ph0: Math.random() * 6.28, fs: 1,
+      v: 0, ph: Math.random() * 6.28, ph0: Math.random() * 6.28, fs: 1, cyc: 0,
     } as Omit<Walker, 'el' | 'img' | 'sh'> as Walker;
     const { el, bd, sh } = this.makePerson(sprite, w.x, w.y);
     w.el = el; w.img = bd; w.sh = sh;
@@ -587,6 +594,56 @@ export class ShopView {
     this.place(o, 0);
   }
 
+  /**
+   * A customer with a loaded walk sheet: the walk layer plays while they move (frame follows the distance walked, mirrored for the other direction)
+   * and hands over to the standing picture when they stop, at the frame with the feet together so nothing jumps. No bounce or sway while walking.
+   * Returns false when this person has no sheet yet (the old motion is used then).
+   */
+  private walkPlace(w: Walker, dt: number, k: number, t: number): boolean {
+    const sh = WALKS[w.sprite];
+    if (!sh || !this.walksReady.has(w.sprite)) return false;
+    if (!w.wk) {
+      const kk = PERSON_H / SPRITE.owner[1] / sh.q;
+      w.wk = div('bd wk cw', w.el);
+      w.wk.style.cssText = `display:none;width:${px(sh.w * kk)};height:${px(sh.h * kk)};left:${px(-sh.anchorX * kk)};top:${px(-sh.anchorY * kk)};transform-origin:${px(sh.anchorX * kk)} ${px(sh.anchorY * kk)};background-image:url(${walkUrlOf(w.sprite)});background-size:${px(sh.w * sh.frames * kk)} ${px(sh.h * kk)}`;
+    }
+    const kk = PERSON_H / SPRITE.owner[1] / sh.q, calm = sh.calm / sh.frames;
+    const moving = w.v > 8;
+    if (moving && !w.walking) { w.walking = true; w.cyc = calm; } // set off from the standing pose
+    if (!moving && w.walking) { // coming to a stop: let the step finish (about one step at most), then the standing picture
+      const rest = ((calm - (w.cyc ?? 0)) % 1 + 1) % 1, adv = Math.min(rest, dt / sh.cycleSec * 1.4);
+      w.cyc = (w.cyc ?? 0) + adv;
+      if (rest - adv < 0.02) { w.walking = false; w.cyc = calm; }
+    }
+    const f = w.walking ? frameAt(w.cyc ?? 0, sh.frames) : -1;
+    w.wk.style.display = w.walking ? '' : 'none';
+    const stand = w.img.firstElementChild as HTMLElement | null; if (stand) stand.style.visibility = w.walking ? 'hidden' : '';
+    w.el.dataset.wf = String(f);
+    if (w.walking) {
+      w.wk.style.backgroundPositionX = px(-f * sh.w * kk);
+      w.wk.style.transform = `scale(${w.fs.toFixed(3)},1)`; // the frames face the way the standing picture does
+      w.sh.style.transform = 'scale(1,1)'; w.sh.style.opacity = '0.85';
+    } else { // standing: breathing and a slow sway, as before
+      const br = Math.sin(t * 1.9), sway = Math.sin(t * 0.55) * 0.7;
+      w.img.style.transform = `rotate(${sway.toFixed(2)}deg) scale(${(w.fs * (1 - 0.006 * br)).toFixed(3)},${(1 + 0.012 * br).toFixed(3)})`;
+      w.sh.style.transform = 'scale(1,1)'; w.sh.style.opacity = '0.92';
+    }
+    void k;
+    return true;
+  }
+  /** After the shop is on screen: load the six walk sheets one by one. A sheet that fails to load is simply skipped (that person keeps the old motion). */
+  private loadWalks() {
+    const names = Object.keys(WALKS);
+    const next = () => {
+      const n = names.shift(); if (!n) return;
+      const url = walkUrlOf(n); if (!url) { next(); return; }
+      const img = new Image();
+      img.onload = () => { img.decode().catch(() => {}).finally(() => { this.walksReady.add(n); setTimeout(next, 120); }); };
+      img.onerror = () => setTimeout(next, 120);
+      img.src = url;
+    };
+    setTimeout(next, 2500); // (the shop is on screen and settled first)
+  }
   private placeZ(w: Walker): number {
     if (w.stage === 'owner' && w.inside && behindCounter(w.x, w.y)) return COUNTER_Z - 1;
     if (!w.inside) return 100_000 + Math.round(w.y * 10);
@@ -607,7 +664,8 @@ export class ShopView {
     const mv = w.v > 8 ? '1' : '0'; if (w.el.dataset.mv !== mv) w.el.dataset.mv = mv;
     w.el.style.transform = `translate(${px(w.x)},${px(w.y)}) scale(${sc.toFixed(3)})`;
     w.el.style.zIndex = String(this.placeZ(w));
-    if (w.cyc !== undefined) { // the owner: real walking frames (frame 0 when she stands), mirrored for the other direction
+    if (w.stage !== 'owner' && this.walkPlace(w, dt, k, t)) return; // a customer with a loaded sheet: real walking frames
+    if (w.stage === 'owner' && w.cyc !== undefined) { // the owner: real walking frames (frame 0 when she stands), mirrored for the other direction
       const f = w.v > 8 ? frameAt(w.cyc) : 0, kk = PERSON_H / OWNER_WALK.personH;
       w.img.style.backgroundPositionX = px(-f * OWNER_WALK.w * kk);
       const flip = w.fs * -OWNER_WALK.nativeFace; // fs is -1 walking left: the frames already face left
@@ -685,7 +743,7 @@ export class ShopView {
         const mv = Math.min(d, Math.max(2, w.v) * dt);
         const dx = target[0] - w.x, dy = target[1] - w.y;
         w.x += (dx / d) * mv; w.y += (dy / d) * mv;
-        if (w.cyc !== undefined) w.cyc += phaseStep(mv, Math.max(0.86, Math.min(1.16, 0.92 + (w.y - 420) / 1500)));
+        if (w.cyc !== undefined) w.cyc += phaseStep(mv, Math.max(0.86, Math.min(1.16, 0.92 + (w.y - 420) / 1500)), WALKS[w.sprite]?.cycleDist);
         if (Math.abs(dx) > 0.6) w.face = dx < 0 ? -1 : 1;
         w.ph += dt * w.v * 0.135;
         w.moving = true;

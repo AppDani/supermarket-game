@@ -1,0 +1,12 @@
+{
+  "ownerStride": 0.2261,
+  "ownerCycleDist": 66,
+  "people": {
+    "commuter": { "loopStart": 35, "loopLen": 52, "xfade": 0 },
+    "haddad":   { "loopStart": 57, "loopLen": 34, "xfade": 0 },
+    "jules":    { "loopStart": 47, "loopLen": 34, "xfade": 3 },
+    "lena":     { "loopStart": 63, "loopLen": 39, "xfade": 3 },
+    "okafor":   { "loopStart": 28, "loopLen": 41, "xfade": 0 },
+    "petrov":   { "loopStart": 57, "loopLen": 44, "xfade": 0 }
+  }
+}
