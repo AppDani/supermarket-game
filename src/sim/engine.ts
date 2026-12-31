@@ -3,11 +3,11 @@ import {
   AWAY_PEAK_FACTOR, CLOSE_HOUR, DAY_MS, ELECTRICITY, ENERGY_MAX, ENERGY_PER_HOUR, ENERGY_EXTRA_MAX, MIN_PER_ENERGY, CHORE_COST, RUSH_COST, COFFEE_PRICE, COFFEE_ENERGY, COFFEE_PER_DAY, GOOD_DAY_CUSTOMERS,
   HOUR_MS, HOUR_WEIGHT, OPENING_CROWD, OPEN_HOUR, OVERDRAFT_DAYS, OVERDRAFT_RATE, PEAK_HOURS, PRODUCTS, STARTER_PRODUCTS,
   PRODUCT_BY_ID, RENT, REQUEST_ITEMS, SUPPLIER, SERVED_FACTOR, SHELF_CAP, START_CASH, START_SLOTS, MAX_SLOTS, SPOT_COSTS,
-  CASHIER_PEAK, CASHIER_REP, CLEAN_DRAW, CLEAN_PER_HOUR, FRONTING, STAFF_BY_ID, dayWage,
+  BARE_LOST, BARE_UNITS, CASHIER_PEAK, CASHIER_REP, CLEAN_DRAW, CLEAN_PER_HOUR, FRONTING, MOST_LOST, STAFF_BY_ID, dayWage,
 } from './data';
 import { hash, mulberry32, normal } from './rng';
 import { credit, daysOwedBy, onShift, pace, staffAsks, staffEvening, staffMorning } from './staff';
-import type { DayStats, GameState, Lot, Presence, Question, Report, StaffId, StandingFields, StandingOrder, StandingRun } from './types';
+import type { DayStats, GameState, Lot, Presence, Question, RepCause, Report, StaffId, StandingFields, StandingOrder, StandingRun } from './types';
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -147,15 +147,16 @@ function frontedNow(s: GameState, ts: number): { pids: Set<string>; k: number } 
   return { pids: new Set(s.lots.filter((l) => l.exp !== null && l.exp <= end && !l.boxed).map((l) => l.pid)), k: 1 + FRONTING * pace(m.mood) };
 }
 
-interface SellResult { sales: number; units: number; lost: number; lostBoxed: number }
+interface SellResult { sales: number; units: number; buyers: number; lost: number; lostBoxed: number }
 
 function sellBatch(
   s: GameState, n: number, rng: () => number, R: Report | null, shelfSold: Record<string, number>, ts: number,
 ): SellResult {
-  const out: SellResult = { sales: 0, units: 0, lost: 0, lostBoxed: 0 };
+  const out: SellResult = { sales: 0, units: 0, buyers: 0, lost: 0, lostBoxed: 0 };
   const front = frontedNow(s, ts);
   let saved = 0;
   for (let c = 0; c < n; c++) {
+    const before = out.units;
     for (const p of PRODUCTS) {
       const old = !!front && front.pids.has(p.id);
       const q = (p.goodDay / GOOD_DAY_CUSTOMERS) * elasticity(s.prices[p.id], p.usual) * (old ? front!.k : 1);
@@ -190,6 +191,7 @@ function sellBatch(
         if (onShelf && okStock(s, p.id) === 0 && boxedStock(s, p.id) > 0) out.lostBoxed += lostVal;
       }
     }
+    if (out.units > before) out.buyers++;
   }
   s.cash += out.sales;
   s.today.sales += out.sales;
@@ -392,7 +394,7 @@ export function stepHour(s: GameState, presence: Presence): void {
     const res = sellBatch(s, n, rng, R, shelfSold, t);
     if (cashierFactor(s, t) > 0) { // what an empty till would have lost
       const more = Math.max(0, 1 - tillFactor(h, presence, served) / Math.max(tillFactor(h, presence, served), cashierFactor(s, t)));
-      credit(s, R, 'tomas', { customers: n * more, sales: res.sales * more });
+      credit(s, R, 'tomas', { came: n * more, customers: res.buyers * more, sales: res.sales * more });
     }
     cleanByStaff(s, R, t);
     if (R) {
@@ -481,25 +483,52 @@ export function dismissRequest(s: GameState, id: string): ActionResult {
   return { ok: true, msg: 'Request dismissed. It comes back if customers ask again.' };
 }
 
-function closeDay(s: GameState, R: Report | null, _t: number) {
+/** Closing time: what the day did to the reputation, point by point, so the report can say why. */
+function closeDay(s: GameState, R: Report | null, t: number) {
   const T = s.today;
   if (T.customers <= 0) return;
-  let d = 0;
+  const why: Partial<Record<RepCause, number>> = {};
   const lostRatio = T.lost / Math.max(1, T.sales + T.lost);
-  if (lostRatio > 0.2) d -= 2; else if (lostRatio > 0.1) d -= 1; else if (lostRatio < 0.03) d += 1;
   const pr = T.sales > 0 ? T.priceWeighted / T.sales : 1;
-  if (pr <= 1.02) d += 1; else if (pr > 1.3) d -= 2; else if (pr > 1.15) d -= 1;
-  if (s.dirt >= 70) d -= 2; else if (s.dirt >= 45) d -= 1; else if (s.dirt < 25) d += 1;
-  if (s.garbage >= 80) d -= 1;
-  if (s.lots.some((l) => l.boxed)) d -= 1;
+  // Hardly anything was sold to all those people (and not because of high prices): the shelves were as good as empty, planned or not.
+  const bare = lostRatio > BARE_LOST || (pr <= 1.15 && T.units < T.customers * BARE_UNITS);
+  const letDown = bare || lostRatio > MOST_LOST;
+  if (letDown) why.empty = -4; else if (lostRatio > 0.2) why.empty = -2; else if (lostRatio > 0.1) why.empty = -1; else if (lostRatio < 0.03) why.full = 1;
+  if (pr > 1.3) why.pricey = -2; else if (pr > 1.15) why.pricey = -1; else if (pr <= 1.02 && !bare) why.fair = 1; // (no fair price without a sale)
+  if (s.dirt >= 70) why.dirty = -2; else if (s.dirt >= 45) why.dirty = -1; else if (s.dirt < 25) why.clean = 1;
+  if (s.garbage >= 80) why.garbage = -1;
+  if (s.lots.some((l) => l.boxed)) why.boxes = -1;
   // Regulars who asked for something and now find it on the shelf are happy.
-  if (REQUEST_ITEMS.some((it) => it.pid && (s.requests[it.id] ?? 0) >= 3 && s.shelves.includes(it.pid) && okStock(s, it.pid) > 0)) d += 1;
-  d = Math.max(-4, Math.min(3, d));
-  const till = onShift(s, 'tomas', _t - HOUR_MS); // regulars like the cashier
-  if (till) d += CASHIER_REP * pace(till.mood);
-  d = round2(d);
-  s.rep = Math.max(0, Math.min(100, s.rep + d));
-  if (R) R.notes.push(`Reputation ${d >= 0 ? '+' : ''}${d} for the day.`);
+  if (REQUEST_ITEMS.some((it) => it.pid && (s.requests[it.id] ?? 0) >= 3 && s.shelves.includes(it.pid) && okStock(s, it.pid) > 0)) why.asked = 1;
+  let d = Math.max(-4, Math.min(3, Object.values(why).reduce((x, y) => x + y, 0)));
+  const till = letDown ? undefined : onShift(s, 'tomas', t - HOUR_MS); // regulars like the cashier, but not a wasted trip
+  if (till) { why.cashier = CASHIER_REP * pace(till.mood); d += why.cashier; }
+  s.rep = Math.max(0, Math.min(100, s.rep + round2(d)));
+  if (R) {
+    R.repDays = (R.repDays ?? 0) + 1; R.repTs = t;
+    const sum = (R.repWhy ??= {});
+    for (const k of Object.keys(why) as RepCause[]) sum[k] = (sum[k] ?? 0) + why[k]!;
+  }
+}
+
+const REP_WHY: Record<RepCause, string> = {
+  empty: 'customers found empty shelves', full: 'the shelves were full', pricey: 'the prices were high', fair: 'the prices were fair', dirty: 'the floor was dirty', clean: 'the shop was clean',
+  garbage: 'the garbage was full', boxes: 'deliveries sat in boxes', asked: 'people found what they had asked for', cashier: 'regulars like Tomás at the till',
+};
+/** For the report, one line for the whole period: how much the reputation changed, and the main reason. Null when no day was closed. */
+export function repLine(r: Report): string | null {
+  if (!r.repDays) return null;
+  const when = r.repDays === 1 ? `on ${new Date(r.repTs ?? r.toTs).toLocaleDateString('en-US', { weekday: 'long' })}` : `in ${r.repDays} days`;
+  const d = Math.round((r.repEnd - r.repStart) * 10) / 10;
+  const best = (sign: number) => (Object.entries(r.repWhy ?? {}) as [RepCause, number][]).filter(([, v]) => v * sign > 0).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0]?.[0];
+  if (d === 0) {
+    const up = best(1), down = best(-1);
+    if (r.repEnd >= 100) return 'It cannot get any better.';
+    if (r.repEnd <= 0) return `It cannot get any worse.${down ? ` Main reason: ${REP_WHY[down]}.` : ''}`;
+    return `No change ${when}${up && down ? `: ${REP_WHY[up]}, but ${REP_WHY[down]}` : ''}.`;
+  }
+  const main = best(Math.sign(d));
+  return `${d > 0 ? '+' : '−'}${Math.abs(d)} ${when}.${main ? ` Main reason: ${REP_WHY[main]}.` : ''}`;
 }
 
 /** Simulate every whole hour that has finished by `nowTs`. */

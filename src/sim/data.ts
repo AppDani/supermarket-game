@@ -107,6 +107,10 @@ export const STAFF: StaffRole[] = [
 export const STAFF_BY_ID = Object.fromEntries(STAFF.map((r) => [r.id, r])) as Record<StaffId, StaffRole>;
 /** What a day of work costs. */
 export const dayWage = (id: StaffId) => STAFF_BY_ID[id].week / 7;
+// Closing time: how much lost demand (a share of what customers wanted to buy) makes a day a wasted trip for most of them.
+export const MOST_LOST = 0.6; // above this the reputation loses 4 for empty shelves instead of 2, and regulars do not thank the cashier
+export const BARE_LOST = 0.8; // above this hardly anything was sold: no point for fair prices either
+export const BARE_UNITS = 0.25; // the same when fewer items than this were sold per customer (a normal day: about 2.3), also with nothing planned for the shelves
 export const MOOD_START = 70;
 export const MOOD_GOOD = 50; // full pace from here up
 export const MOOD_VERY_LOW = 20; // below this for NOTICE_AFTER closings in a row: they give notice

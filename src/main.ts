@@ -5,7 +5,7 @@ import {
   CATEGORIES, CHORE_COST, CLOSE_HOUR, COFFEE_ENERGY, COFFEE_PRICE, ENERGY_EXTRA_MAX, ENERGY_MAX, RUSH_COST, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, STAFF, STAFF_BY_ID, SUPPLIER, dayWage,
 } from './sim/data';
 import {
-  advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, liveStanding, standingDraft, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame,
+  advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, liveStanding, standingDraft, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, repLine, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame,
   nextBills, okStock, openingCrowd, orderQuote, overdraftDaysLeft, placeOrder, regenEnergy, rushSize, serveRush, buyCoffee, coffeesLeft, minutesUntilEnergy,
   setPlanSlot, setPrice, stockValue, takeOutGarbage, unpackOrder,
 } from './sim/engine';
@@ -746,7 +746,7 @@ function reportHtml(r: Report): string {
     else h += `<div class="warn" style="margin-top:6px">${n} deliver${n === 1 ? 'y' : 'ies'} arrived in boxes. Unpack them in the Shop tab.</div>`;
   }
   h += '<hr>';
-  h += `<div>PROFIT</div>` + ln('Sales', money(r.sales)) + ln('Goods sold (what they cost you)', '-' + money(r.cogs), 'loss');
+  h += `<div>PROFIT</div>` + ln('Sales', money(r.sales)) + ln('Goods sold (what they cost you)', '-' + money(r.cogs));
   if (wasteCost > 0) h += ln('Goods thrown out', '-' + money(wasteCost), 'loss');
   if (billsTotal > 0) h += ln('Bills', '-' + money(billsTotal));
   if (wages > 0) h += ln('Wages for the days worked', '-' + money(wages));
@@ -757,8 +757,9 @@ function reportHtml(r: Report): string {
   h += '<hr>';
   h += `<div>CASH</div>` + ln('Cash before', money(r.cashStart)) + ln('Cash now', money(r.cashEnd), 'big') + ln('Cash change', (d >= 0 ? '+' : '') + money(d), d < 0 ? 'loss' : '');
   h += `<div class="note">Cash and profit differ: stock is paid for when you order, but counts as cost only when sold.</div>`;
-  if (Math.round(r.repEnd) !== Math.round(r.repStart)) h += ln('Reputation', `${Math.round(r.repStart)} → ${Math.round(r.repEnd)}`);
-  for (const n of r.notes.slice(-3)) h += `<div class="note">${n}</div>`;
+  const rep = repLine(r), r0 = Math.round(r.repStart), r1 = Math.round(r.repEnd);
+  if (rep || r0 !== r1) h += ln('Reputation', r0 === r1 ? String(r1) : `${r0} → ${r1}`);
+  if (rep) h += `<div class="note">${rep}</div>`;
   h += `<button class="btn primary" data-act="reportClose">Back to the shop</button></div>`;
   return h;
 }

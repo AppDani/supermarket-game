@@ -57,6 +57,8 @@ export interface DayStats {
 
 export interface SoldOut { pid: string; at: number }
 
+/** What moves the reputation at closing time. */
+export type RepCause = 'empty' | 'full' | 'pricey' | 'fair' | 'dirty' | 'clean' | 'garbage' | 'boxes' | 'asked' | 'cashier';
 export interface Report {
   fromTs: number;
   toTs: number;
@@ -86,6 +88,8 @@ export interface Report {
   cashEnd: number;
   repStart: number;
   repEnd: number;
+  repDays?: number; repTs?: number; // closings in this report, and the last one
+  repWhy?: Partial<Record<RepCause, number>>; // points by reason, summed over those closings
   boxedHours: number; // hours in which a delivery was sitting unpacked
   notes: string[];
 }
@@ -112,7 +116,8 @@ export type StaffId = 'tomas' | 'priya' | 'gus';
 /** What somebody did, counted for the report and the card. */
 export interface StaffDone {
   days: number;
-  customers: number; sales: number; // Tomas: customers (and their money) the shop would have lost at busy hours
+  came?: number; // Tomas: people served at busy hours whom an empty till would have lost, whether they found something or not
+  customers: number; sales: number; // Tomas: those of them who bought something, and their money
   unpacked: number; saved: number; // Priya: deliveries unpacked, items sold on their last day that would have been thrown away
   cleaned: number; bags: number; // Gus: dirt points and garbage points taken away
 }

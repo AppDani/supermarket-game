@@ -14,7 +14,7 @@ const usd = (n: number) => '$' + n.toLocaleString('en-US', { minimumFractionDigi
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const weekday = (ts: number) => WEEKDAYS[new Date(ts).getDay()];
 
-export const emptyDone = (): StaffDone => ({ days: 0, customers: 0, sales: 0, unpacked: 0, saved: 0, cleaned: 0, bags: 0 });
+export const emptyDone = (): StaffDone => ({ days: 0, came: 0, customers: 0, sales: 0, unpacked: 0, saved: 0, cleaned: 0, bags: 0 });
 
 /** The next 07:00 strictly after `ts`, plus `days`. */
 function morning(ts: number, days = 0): number {
@@ -125,7 +125,7 @@ const doneIn = (R: Report | null, id: StaffId): StaffDone | null => (R ? ((R.sta
 /** Count what somebody did, for the card (since payday) and for the report. */
 export function credit(s: GameState, R: Report | null, id: StaffId, add: Partial<StaffDone>) {
   const m = member(s, id); if (!m) return;
-  for (const t of [m.done, doneIn(R, id)]) if (t) for (const k of Object.keys(add) as (keyof StaffDone)[]) t[k] += add[k]!;
+  for (const t of [m.done, doneIn(R, id)]) if (t) for (const k of Object.keys(add) as (keyof StaffDone)[]) t[k] = (t[k] ?? 0) + add[k]!;
 }
 
 /** Payday, at 07:00 with the weekly bills and under the same rules: wages can push the shop into overdraft. */
@@ -306,7 +306,7 @@ export function salesToCover(s: GameState, id: StaffId): number {
 /** One line on what somebody did. */
 export function doneLine(id: StaffId, d: StaffDone): string {
   const n = (x: number, one: string, many = one + 's') => `${Math.round(x)} ${Math.round(x) === 1 ? one : many}`;
-  if (id === 'tomas') return d.customers >= 1 ? `Served the busy hours: about ${n(d.customers, 'customer')} and ${usd(Math.round(d.sales))} more than with an empty till.` : 'At the till. No busy hours yet.';
+  if (id === 'tomas') return d.customers >= 1 ? `Served the busy hours: about ${n(d.customers, 'customer')} and ${usd(Math.round(d.sales))} more than with an empty till.` : (d.came ?? 0) >= 1 ? 'At the till, but hardly anybody found something to buy.' : 'At the till. No busy hours yet.';
   if (id === 'priya') return d.unpacked || d.saved >= 1 ? `Unpacked ${n(d.unpacked, 'delivery', 'deliveries')}${d.saved >= 1 ? ` and sold about ${n(d.saved, 'item')} before the date ran out` : ''}.` : 'No deliveries to unpack yet.';
   return d.cleaned >= 1 || d.bags >= 1 ? `Cleaned the floor (${Math.round(d.cleaned)}% dirt in all) and took out ${n(d.bags / 25, 'bag')} of garbage.` : 'The floor is clean and the bins are empty.';
 }

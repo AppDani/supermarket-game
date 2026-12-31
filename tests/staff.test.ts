@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DAY_MS, HOUR_MS, REHIRE_DAYS, STAFF, dayWage } from '../src/sim/data';
-import { advance, boxedStock, cleanShop, migrateSave, newGame, nextBills, dayTotals, openingCrowd, placeOrder, serveRush, setStanding, traffic } from '../src/sim/engine';
+import { advance, boxedStock, cleanShop, migrateSave, newGame, nextBills, dayTotals, openingCrowd, placeOrder, repLine, serveRush, setStanding, traffic } from '../src/sim/engine';
 import { answerAsk, describeAsk, doneLine, hire, hireBlock, letGo, member, moodWhy, moodWord, pace, salesToCover, wagesPerDay } from '../src/sim/staff';
 import { nextHint, priyaWarning } from '../src/sim/hints';
 import { answer } from '../src/sim/questions';
@@ -261,8 +261,42 @@ describe('letting somebody go', () => {
   });
 });
 
+describe('reputation at closing time', () => {
+  const week = (ids: StaffId[], prep: (s: GameState) => void, seed = 4) => { // the reputation after each closing, and the report of the whole time
+    const s = stocked(seed); prep(s); for (const id of ids) hire(s, MON10, id);
+    const reps: number[] = []; for (let d = 1; d <= 6; d++) { s.dirt = Math.min(s.dirt, 20); s.garbage = Math.min(s.garbage, 20); advance(s, MON10 + d * DAY_MS, 'away'); reps.push(Math.round(s.rep * 100) / 100); }
+    return { s, reps, steps: reps.slice(1).map((x, i) => Math.round((x - reps[i]) * 100) / 100) };
+  };
+  const empty = (s: GameState) => { s.lots = []; }, noPlan = (s: GameState) => { s.lots = []; s.plan = s.plan.map(() => null); };
+  for (const ids of [[], ['gus'], ALL] as StaffId[][]) for (const [how, prep] of [['planned, but nothing ordered', empty], ['nothing planned either', noPlan]] as const)
+    it(`an empty shop loses 2 to 4 a day with ${ids.join('+') || 'nobody'} (${how})`, () => {
+      const r = week(ids, prep);
+      for (const d of r.steps) { expect(d).toBeLessThanOrEqual(-2); expect(d).toBeGreaterThanOrEqual(-4); }
+      if (ids.includes('gus')) for (const d of r.steps) expect(d).toBe(-3); // clean and empty
+      expect(repLine(r.s.report!)).toMatch(/^−\d+ in 6 days\. Main reason: customers found empty shelves\.$/);
+    });
+  it('days with stock count exactly as before (measured on commit bb257a2)', () => {
+    const run = (ids: StaffId[], prep: (s: GameState) => void) => { const s = stocked(4); prep(s); for (const id of ids) hire(s, MON10, id); const out: number[] = []; for (let d = 1; d <= 6; d++) { advance(s, MON10 + d * DAY_MS, 'away'); out.push(Math.round(s.rep * 100) / 100); } return out; };
+    const full = () => {}, half = (s: GameState) => s.lots.forEach((l, i) => { if (i % 2) l.qty = 0; }); // half: every second product is missing, about 40% of the demand is lost
+    expect(run([], full)).toEqual([52, 51, 50, 49, 48, 47]); expect(run(['gus'], full)).toEqual([52, 55, 58, 61, 64, 67]); expect(run(ALL, full)).toEqual([52, 55.5, 59, 62.5, 66, 69.5]);
+    expect(run([], half)).toEqual([49, 45, 41, 37, 33, 29]); expect(run(['gus'], half)).toEqual([49, 49, 49, 49, 49, 49]); expect(run(ALL, half)).toEqual([49, 49.5, 50, 50.5, 50.97, 51.39]);
+  });
+  it('the report names the day, or the number of days, and the main reason', () => {
+    const s = stocked(2); hire(s, MON10, 'gus'); advance(s, at(2027, 1, 5, 9), 'away');
+    expect(repLine(s.report!)).toMatch(/^\+\d on Monday\. Main reason: the shelves were full\.$/); expect(s.report!.notes).toEqual([]);
+    s.report = null; advance(s, at(2027, 1, 5, 12), 'away'); expect(repLine(s.report!)).toBeNull(); // no closing yet
+    s.rep = 100; s.report = null; advance(s, at(2027, 1, 7, 9), 'away'); expect(repLine(s.report!)).toBe('It cannot get any better.');
+  });
+  it('Tomás is credited only with people who bought something', () => {
+    const e = week(ALL, empty).s.report!; expect(e.units).toBe(0); expect(e.staff!.tomas!.customers).toBe(0); expect(e.staff!.tomas!.came).toBeGreaterThan(10);
+    expect(doneLine('tomas', e.staff!.tomas!)).toBe('At the till, but hardly anybody found something to buy.');
+    const f = week(ALL, () => {}).s.report!; expect(f.staff!.tomas!.customers).toBeGreaterThan(50); expect(f.staff!.tomas!.customers).toBeLessThanOrEqual(f.staff!.tomas!.came!);
+    expect(doneLine('tomas', { ...e.staff!.tomas!, came: 0 })).toMatch(/No busy hours yet/);
+  });
+});
+
 describe('saves and catching up', () => {
-  it('a shop without staff plays out exactly as before this change', () => {
+  it('a shop without staff sells, wastes and pays as before there were employees', () => {
     const T = at(2027, 1, 4, 9, 30), s = newGame(5, T); openingCrowd(s, T); setStanding(s, T, 'bread', { qty: 80 }); advance(s, T + 30 * DAY_MS, 'away');
     expect([s.cash, s.rep, s.life.sales, s.life.waste].map((x) => Math.round(x * 100) / 100)).toEqual([-1653.94, 0, 1224.8, 2352]); // measured on commit 891f734
   });
