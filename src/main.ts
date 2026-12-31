@@ -21,7 +21,7 @@ import { nextHint } from './sim/hints';
 import { round2 } from './sim/engine';
 import { batchesOf, expiringSoon, expiryBadge, lastsUntil, lifeLabel } from './sim/expiry';
 import { requestList, requestState, REQUEST_RULE, type ReqRow } from './sim/requests';
-import { arrivalPhrase, clampChoice, dayLabel, defaultChoice, describeJump, hourRange, jumpDelta, MAX_JUMP_DAYS, type JumpChoice } from './sim/timejump';
+import { arrivalPhrase, arrivalShort, clampChoice, dayLabel, defaultChoice, describeJump, hourRange, jumpDelta, MAX_JUMP_DAYS, type JumpChoice } from './sim/timejump';
 
 const SAVE_KEY = 'supermarket-game:save:v1';
 type Tab = 'shop' | 'shelves' | 'orders' | 'stock' | 'money';
@@ -260,9 +260,10 @@ function renderPanel() {
 
 const head = (title: string, sub = '', back = '') => `<div class="phead">${back ? `<button class="btn x" data-act="${back}" aria-label="Back">${BACK_ICON}</button>` : ''}<div class="grow"><h2>${title}</h2>${sub ? `<div class="muted">${sub}</div>` : ''}</div><button class="btn x" data-act="close" aria-label="Close ${title} and go back to the shop">${X_ICON}</button></div>`;
 /** What you earn on one, at the list price of the supplier it comes from (without a choice: whose goods are sold next). */
-const profitEach = (pid: string, cost = listPrice(onOffer(state, pid), pid)) => {
+const profitEach = (pid: string, cost = listPrice(onOffer(state, pid), pid), short = false) => {
   const v = round2(state.prices[pid] - cost);
-  return `<span class="chip2 ${v < 0 ? 'lossc' : 'gain'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))} profit each</span>`;
+  const say = `${v < 0 ? '−' : '+'}${money(Math.abs(v))} profit`;
+  return `<span class="chip2 ${v < 0 ? 'lossc' : 'gain'}" ${short ? `role="img" aria-label="${say} each"` : ''}>${say}${short ? '' : ' each'}</span>`;
 };
 function stockBar(pid: string): string {
   const have = okStock(state, pid), goal = PRODUCT_BY_ID[pid].goodDay;
@@ -669,16 +670,16 @@ function ordersPanel(): string {
     const last = lastsUntil(p.id, arrive);
     h += `<div class="ocard ${n ? 'has' : ''}">
       <div class="otop">${productIcon(p.id)}<div><b>${p.name}</b><div class="sub">${money(price)} each</div></div></div>
-      ${diff ? `<span class="chip2 ${diff > 0 ? 'over' : 'under'}">${money(Math.abs(diff))} ${diff > 0 ? 'above' : 'below'} normal</span>` : ''}
-      ${profitEach(p.id, price)}
+      ${diff ? `<span class="chip2 ${diff > 0 ? 'over' : 'under'}" role="img" aria-label="${money(Math.abs(diff))} ${diff > 0 ? 'above' : 'below'} the normal price">${money(Math.abs(diff))} ${diff > 0 ? 'dearer' : 'cheaper'}</span>` : ''}
+      ${profitEach(p.id, price, true)}
       ${stockBar(p.id)}
       <div class="sub">${box ? `${box} in boxes · ` : ''}${inc ? `${inc} on the way · ` : ''}sells ~${p.goodDay}/day</div>
       <div class="life2">${lifeChip(p.id)}</div>
       ${expBadge(p.id)}
-      <span class="chip2 when">${CLOCK} Arrives ${arrivalPhrase(t, arrive)}</span>
+      <span class="chip2 when" role="img" aria-label="Arrives ${arrivalPhrase(t, arrive)}">${CLOCK} ${arrivalShort(t, arrive)}</span>
       <div class="sub lastsline">${last ? HOURGLASS + ' ' + last : LEAF + ' Long life: no rush'}</div>
       <div class="step full"><button class="btn small" data-act="qty:${p.id}:-10" aria-label="Order 10 fewer ${p.name}" ${n ? '' : 'disabled'}>−10</button><span class="v">${n}</span><button class="btn small" data-act="qty:${p.id}:10" aria-label="Order 10 more ${p.name}">+10</button></div>
-      <button class="btn ghost rep" data-act="soedit:${p.id}">${REPEAT} ${liveStanding(state, p.id, t) ? 'Repeat settings' : 'Repeat daily'}</button>
+      <button class="btn ghost rep" data-act="soedit:${p.id}">${REPEAT} ${liveStanding(state, p.id, t) ? 'Edit repeat' : 'Repeat daily'}</button>
     </div>`;
   }
   h += `</div>`;

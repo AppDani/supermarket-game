@@ -89,3 +89,9 @@ export function arrivalPhrase(nowTs: number, ts: number): string {
   if (n === 1) return `tomorrow ${hhmm}`;
   return `in ${n} days (${WEEKDAYS[d.getDay()]} ${hhmm})`;
 }
+
+/** The same on a small chip: "Today 07:00", "Fri 07:00". (No delivery is a week away, so the day's name is enough.) */
+export function arrivalShort(nowTs: number, ts: number): string {
+  const d = new Date(ts);
+  return `${calendarDaysBetween(nowTs, ts) <= 0 ? 'Today' : WEEKDAYS[d.getDay()]} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}

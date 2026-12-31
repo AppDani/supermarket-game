@@ -37,7 +37,7 @@ for (const [W, H] of [[390, 844], [360, 800]]) {
   check(`${W}: Marta: normal price, milk tomorrow, coffee in two days`, near(c0 - await cash(), 60 * 4.8 + 30 * 1.3) && await st(() => { const d = __shop.state.orders.map((x) => (x.arriveTs - __shop.now()) / 36e5); return d[0] < 24 && d[1] > 24 && d[1] < 48; }), `${c0} ${await cash()}`);
   // Dex: the risk is on the screen, ask for 12%, reload while the answer is there, take it
   await act('sup:dockside'); const dx = await panel();
-  check(`${W}: Dex: arrival, prices and the risk are on the screen before ordering`, /in 4 days/.test(dx) && /18% less than normal/.test(dx) && /1 delivery in 4 comes 10 to 30% short/.test(dx) && /below normal/.test(dx));
+  check(`${W}: Dex: arrival, prices and the risk are on the screen before ordering`, /in 4 days/.test(dx) && /18% less than normal/.test(dx) && /1 delivery in 4 comes 10 to 30% short/.test(dx) && /\$0\.86 cheaper/.test(dx) && await page.locator('.ocard .when[aria-label="Arrives in 4 days (Fri 07:00)"]').first().innerText().then((x) => x.trim() === 'Fri 07:00'));
   await add('coffee', 3); check(`${W}: under $150 there is no asking`, await page.locator('[data-act="haggle"]').count() === 0 && /From \$150 you can ask Dex/.test(await panel()));
   await add('coffee', 5); const full = 80 * 3.94, e0 = await st(() => __shop.state.energy); await act('haggle');
   check(`${W}: the talk uses the question card with the supplier's face`, /Supplier\s*· Dex/.test(await page.locator('.qcard .qwho').innerText()) && await page.locator('.qcard .ans').count() === 3 && await page.locator('.qcard .portrait').getAttribute('alt') === 'Dex');
@@ -54,7 +54,7 @@ for (const [W, H] of [[390, 844], [360, 800]]) {
   for (let i = 0; i < 8; i++) await page.locator('[data-act="qty:coffee:-10"]').click();
   // Noor: fresh and dairy only, a bold ask annoys her, the order is still possible
   await act('sup:greenway'); await act('ocat:all'); const nr = await panel();
-  check(`${W}: Noor sells ten products, dearer, tomorrow`, await page.locator('.ocard').count() === 10 && !/Dish soap/.test(nr) && /above normal/.test(nr) && /Arrives tomorrow 07:00/.test(nr));
+  check(`${W}: Noor sells ten products, dearer, tomorrow`, await page.locator('.ocard').count() === 10 && !/Dish soap/.test(nr) && /\$\d\.\d\d dearer/.test(nr) && /Arrives tomorrow 07:00/.test(nr) && await page.locator('.ocard .when[aria-label="Arrives tomorrow 07:00"]').count() === 10);
   await add('cheese', 5); await act('haggle'); await act('ask:12'); check(`${W}: Noor turns a bold ask down`, /No discount from talking today/.test(await panel())); await act('hagback');
   check(`${W}: she is annoyed, with the reason in words`, /Annoyed/.test(await panel()) && /You asked for a big discount on good food/.test(await panel()));
   c0 = await cash(); await act('order'); check(`${W}: the order goes through at her list price`, near(c0 - await cash(), 50 * 4.08), String(c0 - await cash()));

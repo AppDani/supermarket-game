@@ -538,3 +538,4 @@ body { letter-spacing: .1px; }
 .cline { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.1); } .cline .ct1 { font-size: 15px; } .cline .ct2 { font-size: 14px; line-height: 1.3; color: #cfdbe4; }
 .card.crest .kv { font-size: 14px; padding: 3px 0; }
 .nw { white-space: nowrap; } .crow .sub { display: flex; flex-wrap: wrap; gap: 0 8px; } .ans:disabled { opacity: .5; } .card.supc .moodl { margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,.1); }
+.ocard .chip2 { white-space: nowrap; max-width: 100%; } .ocard .btn.ghost.rep { white-space: nowrap; padding-left: 6px; padding-right: 6px; }

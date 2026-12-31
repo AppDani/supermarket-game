@@ -3,7 +3,7 @@ import { HOUR_MS, PRODUCT_BY_ID } from '../src/sim/data';
 import { advance, newGame, placeOrder, setPlanSlot } from '../src/sim/engine';
 import { nextHint } from '../src/sim/hints';
 import {
-  arrivalPhrase, clampChoice, defaultChoice, describeJump, hourRange, jumpDelta, jumpTs,
+  arrivalPhrase, arrivalShort, clampChoice, defaultChoice, describeJump, hourRange, jumpDelta, jumpTs,
 } from '../src/sim/timejump';
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min, 0, 0).getTime();
@@ -76,6 +76,9 @@ describe('delivery wording', () => {
     expect(arrivalPhrase(MON_1020, at(2027, 1, 5, 7))).toBe('tomorrow 07:00');
     expect(arrivalPhrase(MON_1020, at(2027, 1, 6, 7))).toBe('in 2 days (Wed 07:00)');
     expect(arrivalPhrase(at(2027, 1, 4, 23, 50), at(2027, 1, 5, 7))).toBe('tomorrow 07:00');
+    expect(arrivalShort(MON_1020, at(2027, 1, 4, 14))).toBe('Today 14:00');
+    expect(arrivalShort(at(2027, 1, 4, 23, 50), at(2027, 1, 5, 7))).toBe('Tue 07:00');
+    expect(arrivalShort(MON_1020, at(2027, 1, 8, 7))).toBe('Fri 07:00');
   });
 });
 
