@@ -55,6 +55,7 @@ let soDraft: { pid: string; qty: number; days: number[]; paused: boolean; suppli
 let popSlot: number | null = null;
 let popOrder: number | null = null;
 let shownTab: string | null = null;
+let shownSupplier: SupplierId | null = null;
 let staffOpen = false; // the Staff view inside the Shop tab
 let goConfirm: StaffId | null = null; // the "let go?" step for this person is open
 let goAt = 0; // when it opened: a double tap must not confirm it
@@ -239,15 +240,21 @@ function renderPanel() {
   p.classList.toggle('collapsed', collapsed);
   p.classList.toggle('tall', tab === 'shelves' || tab === 'orders' || tab === 'stock' || (tab === 'shop' && staffOpen));
   if (collapsed) { scene.setInset(70); shownTab = null; return; }
-  const view = tab + (tab === 'shelves' && selSlot !== null ? ':pick' : tab === 'shop' && staffOpen ? ':staff' : tab === 'shelves' && craneOpen ? ':crane' : tab === 'orders' && soEdit ? ':repeat' : tab === 'orders' && haggle ? ':haggle' : '');
+  const html = tab === 'shop' ? (staffOpen ? staffPanel() : shopPanel()) : tab === 'shelves' ? shelvesPanel() : tab === 'orders' ? ordersPanel() : tab === 'stock' ? stockPanel() : moneyPanel();
+  const view = tab + (tab === 'shelves' && selSlot !== null ? `:pick${selSlot}` : tab === 'shop' && staffOpen ? ':staff' : tab === 'shelves' && craneOpen ? ':crane' : tab === 'orders' && soEdit ? ':repeat' : tab === 'orders' && haggle ? ':haggle' : '');
   const fresh = shownTab !== view;
+  // The entrance plays when a panel, a tab or another view in it opens (another supplier is one, but the list stays where it was scrolled to).
+  // Every other redraw (an amount, a price, a day, a filter, an answer, the clock) is without it: new elements under "enter" would start at opacity 0.
+  const enters = fresh || shownSupplier !== supplier;
   const keepScroll = fresh ? 0 : p.scrollTop;
   const typing = document.activeElement?.id === 'shopname' ? (document.activeElement as HTMLInputElement) : null;
   const caret = typing ? [typing.selectionStart, typing.selectionEnd] as const : null;
-  p.innerHTML = tab === 'shop' ? (staffOpen ? staffPanel() : shopPanel()) : tab === 'shelves' ? shelvesPanel() : tab === 'orders' ? ordersPanel() : tab === 'stock' ? stockPanel() : moneyPanel();
+  p.classList.remove('enter');
+  p.innerHTML = html;
   p.scrollTop = keepScroll;
   if (caret) { const inp = document.getElementById('shopname') as HTMLInputElement | null; if (inp) { inp.focus({ preventScroll: true }); inp.setSelectionRange(caret[0], caret[1]); } }
-  if (fresh) { shownTab = view; p.classList.remove('enter'); void p.offsetWidth; p.classList.add('enter'); }
+  shownTab = view; shownSupplier = supplier;
+  if (enters) p.classList.add('enter');
   requestAnimationFrame(() => scene.setInset(p.offsetHeight + 70));
 }
 
@@ -754,7 +761,8 @@ function renderPop() {
   const top = clock.bottom - app.top + 10;
   const caret = Math.max(18, Math.min(w - 30, clock.left - app.left + 30 - left));
   el.innerHTML = `<div class="popback" data-act="skipClose"></div>
-    <div class="popover" role="dialog" aria-label="Skip ahead" style="left:${left}px;top:${top}px;width:${w}px;--caret:${caret}px">
+  const opens = !el.firstElementChild; // (its entrance too plays only when it opens, not on every step)
+    <div class="popover ${opens ? 'enter' : ''}" role="dialog" aria-label="Skip ahead" style="left:${left}px;top:${top}px;width:${w}px;--caret:${caret}px">
       <div class="ph"><b>Skip ahead</b><button class="btn x" data-act="skipClose" aria-label="Close skip ahead">${X_ICON}</button></div>
       <div class="quick"><button class="btn" data-act="skip:1">+1 hour</button><button class="btn" data-act="skip:24">+1 day</button><button class="btn" data-act="skip:168">+1 week</button></div>
       <div class="pick">

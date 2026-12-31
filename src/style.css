@@ -135,7 +135,7 @@ select option { color: #111; }
 #pop:empty { display: none; }
 .popback { position: absolute; inset: 0; pointer-events: auto; background: transparent; }
 .popover { position: absolute; pointer-events: auto; padding: 10px 12px 12px; border-radius: 20px; background: linear-gradient(180deg, rgba(36,48,76,.94), rgba(14,22,42,.96));
-  border: 1px solid var(--glass-line); box-shadow: 0 14px 34px rgba(0,0,0,.5); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); animation: popin .18s ease-out; transform-origin: 30px 0; }
+  border: 1px solid var(--glass-line); box-shadow: 0 14px 34px rgba(0,0,0,.5); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); animation: none; transform-origin: 30px 0; }
 .popover::before { content: ""; position: absolute; top: -7px; left: var(--caret, 30px); width: 14px; height: 14px; transform: rotate(45deg); background: rgba(36,48,76,.96); border-left: 1px solid var(--glass-line); border-top: 1px solid var(--glass-line); }
 .popover .ph { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 15px; }
 .btn.x { min-width: 48px; min-height: 48px; padding: 0; display: grid; place-items: center; border-radius: 16px; flex: none; }
@@ -149,6 +149,7 @@ select option { color: #111; }
 .popover .stp .btn { background: none; font-size: 22px; padding: 0; min-width: 44px; }
 .popover .prev { margin: 8px 2px 6px; display: flex; flex-direction: column; gap: 1px; font-size: 13px; color: var(--muted); line-height: 1.3; }
 .popover .prev b { font-size: 15px; color: var(--text); }
+.popover.enter { animation: popin .18s ease-out; }
 .btn.primary.slim { min-height: 48px; font-size: 16px; border-radius: 16px; }
 @keyframes popin { from { opacity: 0; transform: scale(.92) translateY(-4px); } to { opacity: 1; transform: none; } }
 
