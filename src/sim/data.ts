@@ -1,4 +1,5 @@
 // Static game data. Numbers come from docs/spec.md section 7 and section 5.
+import type { StaffId } from './types';
 
 export interface Product {
   id: string;
@@ -90,3 +91,30 @@ export const REQUEST_ITEMS: RequestItem[] = [
   { id: 'catfood', name: 'cat food', pid: 'catfood' },
   { id: 'icecream', name: 'ice cream' },
 ];
+
+// ---------- employees (spec section 15) ----------
+export interface StaffRole {
+  id: StaffId; name: string; job: string;
+  week: number; // wage for seven days
+  nature: string; // temperament, in words
+  does: string[]; // what they will do
+}
+export const STAFF: StaffRole[] = [
+  { id: 'tomas', name: 'Tomás', job: 'Cashier', week: 420, nature: 'Friendly, good with regulars, a bit slow.', does: ['Serves the busy hours, also when you are away', 'Regulars like the shop a little more each day'] },
+  { id: 'priya', name: 'Priya', job: 'Stock clerk', week: 385, nature: 'Fast, organised, hates waste.', does: ['Unpacks deliveries as they arrive', 'Puts the oldest food in front, so less is thrown away', 'Warns you about food close to its date'] },
+  { id: 'gus', name: 'Gus', job: 'Cleaner', week: 245, nature: 'Calm, steady, has seen many shops come and go.', does: ['Keeps the floor clean and takes out the garbage', 'A shop that is clean all day draws a few more people'] },
+];
+export const STAFF_BY_ID = Object.fromEntries(STAFF.map((r) => [r.id, r])) as Record<StaffId, StaffRole>;
+/** What a day of work costs. */
+export const dayWage = (id: StaffId) => STAFF_BY_ID[id].week / 7;
+export const MOOD_START = 70;
+export const MOOD_GOOD = 50; // full pace from here up
+export const MOOD_VERY_LOW = 20; // below this for NOTICE_AFTER closings in a row: they give notice
+export const NOTICE_AFTER = 3;
+export const NOTICE_DAYS = 3;
+export const REHIRE_DAYS = 7;
+export const CASHIER_PEAK = 1.25; // a cashier in good mood at a busy hour serves the line that forms (0.88 with nobody at the till, about 1.5 when you serve it yourself)
+export const CASHIER_REP = 0.5; // reputation a day from regulars
+export const FRONTING = 0.3; // food on its last day sells this much faster when the oldest is put in front
+export const CLEAN_PER_HOUR = 10; // dirt and garbage points taken away in an open hour
+export const CLEAN_DRAW = 1.06; // a few more people walk in when the shop is clean all day (Gus at work, dirt and garbage under 25)

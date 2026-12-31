@@ -47,6 +47,9 @@ export interface DayStats {
   cogs: number; // cost of goods sold
   waste: number; // cost of goods thrown away
   bills: number;
+  wages?: number; // wages of the days worked (counted on the day itself, paid with the weekly bills)
+  angry?: number; // customers sent away annoyed by an answer
+  extra?: number; // small expenses (what you agreed to buy for an employee)
   interest: number;
   priceWeighted: number; // sum of sales * (price/usual) for fairness
   soldOut: { pid: string; at: number }[];
@@ -69,10 +72,13 @@ export interface Report {
   lostByPid: Record<string, number>;
   soldOut: SoldOut[];
   expired: { pid: string; qty: number; cost: number }[];
-  bills: { name: string; amount: number; ts: number }[];
+  bills: { name: string; amount: number; ts: number; wage?: true }[]; // wage: paid now, but counted as a cost on the days worked
   interest: number;
   requests: Record<string, number>;
   handled?: HandledReq[]; // requests that cleared themselves during this report
+  wages?: number; // wages of the days worked during this report
+  staff?: Partial<Record<StaffId, StaffDone>>; // what each employee did
+  staffNews?: string[]; // somebody gave notice, left, or had a question
   standing?: StandingRun[]; // what the standing orders bought, and the runs they skipped
   questions: number;
   deliveries: { orderId: number; ts: number }[];
@@ -94,11 +100,39 @@ export interface LifeStats {
   lost: number;
   bills: number;
   interest: number;
+  wages?: number; // wages paid
   ordered: number;
   days: number;
 }
 
 export interface DayRecord extends DayStats { dayNo: number; ts: number }
+
+// ---------- employees ----------
+export type StaffId = 'tomas' | 'priya' | 'gus';
+/** What somebody did, counted for the report and the card. */
+export interface StaffDone {
+  days: number;
+  customers: number; sales: number; // Tomas: customers (and their money) the shop would have lost at busy hours
+  unpacked: number; saved: number; // Priya: deliveries unpacked, items sold on their last day that would have been thrown away
+  cleaned: number; bags: number; // Gus: dirt points and garbage points taken away
+}
+/** One reason for the mood, newest first. `d` is what it did to the mood. */
+export interface MoodCause { id: string; d: number; ts: number }
+export interface StaffMember {
+  id: StaffId;
+  from: number; // the 07:00 they start
+  owed: number; // days worked and not paid yet
+  days: number; // days worked in all
+  mood: number; // 0..100
+  why: MoodCause[];
+  low: number; // closings in a row with a very low mood
+  notice?: number; // gave notice: leaves at this 07:00
+  lastAsk?: number; // when they last asked something
+  asked?: number; // how many questions so far (they come in turn)
+  done: StaffDone; // since the last payday
+}
+/** A question from an employee, answered on the same kind of card as a customer's. */
+export interface StaffAsk { id: number; who: StaffId; key: string; ts: number }
 
 export interface GameState {
   v: 1;
@@ -134,6 +168,10 @@ export interface GameState {
   standing?: StandingOrder[]; // repeat orders (old saves have none)
   nextStandingId?: number;
   standingLog?: StandingRun[]; // the last runs, newest first
+  staff?: StaffMember[]; // employees (old saves have none)
+  staffLeft?: Partial<Record<StaffId, { ts: number; quit: boolean }>>; // who left, when, and whether it was their own choice
+  staffAsk?: StaffAsk; // the one open question from an employee
+  nextAskId?: number;
   overdraftSince: number | null;
   bankrupt: null | { ts: number; reasons: string[] };
   today: DayStats;

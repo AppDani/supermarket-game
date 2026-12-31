@@ -31,7 +31,7 @@ export function describe(s: GameState, q: Question): QuestionView {
   };
 }
 
-function bump(s: GameState, d: number) { s.rep = Math.max(0, Math.min(100, s.rep + d)); }
+function bump(s: GameState, d: number) { s.rep = Math.max(0, Math.min(100, s.rep + d)); if (d < 0) s.today.angry = (s.today.angry ?? 0) + 1; }
 
 /** Apply the chosen answer. Returns a short result line. */
 export function answer(s: GameState, qid: number, idx: number, now: number): string {

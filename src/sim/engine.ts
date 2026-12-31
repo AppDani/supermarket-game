@@ -3,9 +3,11 @@ import {
   AWAY_PEAK_FACTOR, CLOSE_HOUR, DAY_MS, ELECTRICITY, ENERGY_MAX, ENERGY_PER_HOUR, ENERGY_EXTRA_MAX, MIN_PER_ENERGY, CHORE_COST, RUSH_COST, COFFEE_PRICE, COFFEE_ENERGY, COFFEE_PER_DAY, GOOD_DAY_CUSTOMERS,
   HOUR_MS, HOUR_WEIGHT, OPENING_CROWD, OPEN_HOUR, OVERDRAFT_DAYS, OVERDRAFT_RATE, PEAK_HOURS, PRODUCTS, STARTER_PRODUCTS,
   PRODUCT_BY_ID, RENT, REQUEST_ITEMS, SUPPLIER, SERVED_FACTOR, SHELF_CAP, START_CASH, START_SLOTS, MAX_SLOTS, SPOT_COSTS,
+  CASHIER_PEAK, CASHIER_REP, CLEAN_DRAW, CLEAN_PER_HOUR, FRONTING, STAFF_BY_ID, dayWage,
 } from './data';
 import { hash, mulberry32, normal } from './rng';
-import type { DayStats, GameState, Lot, Presence, Question, Report, StandingFields, StandingOrder, StandingRun } from './types';
+import { credit, daysOwedBy, onShift, pace, staffAsks, staffEvening, staffMorning } from './staff';
+import type { DayStats, GameState, Lot, Presence, Question, Report, StaffId, StandingFields, StandingOrder, StandingRun } from './types';
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -125,21 +127,38 @@ function dayFactor(s: GameState): number {
 export function expectedCustomers(s: GameState, ts: number, presence: Presence, served: boolean): number {
   const h = localHour(ts);
   const w = HOUR_WEIGHT[h] ?? 0;
-  let mu = GOOD_DAY_CUSTOMERS * w * traffic(s) * dayFactor(s);
-  if (served) mu *= SERVED_FACTOR;
-  if (presence === 'away' && !served && PEAK_HOURS.has(h)) mu *= AWAY_PEAK_FACTOR;
-  return mu;
+  return GOOD_DAY_CUSTOMERS * w * traffic(s) * dayFactor(s) * cleanFactor(s, ts) * Math.max(tillFactor(h, presence, served), cashierFactor(s, ts));
+}
+const cleanFactor = (s: GameState, ts: number) => (s.dirt < 25 && s.garbage < 25 && onShift(s, 'gus', ts) ? CLEAN_DRAW : 1);
+/** The till without a cashier: serving yourself brings more, being away at a busy hour loses some. */
+function tillFactor(h: number, presence: Presence, served: boolean): number {
+  return served ? SERVED_FACTOR : presence === 'away' && PEAK_HOURS.has(h) ? AWAY_PEAK_FACTOR : 1;
+}
+/** The till at a busy hour with Tomás behind it (slower when the mood is low), 0 without him. */
+function cashierFactor(s: GameState, ts: number): number {
+  const m = PEAK_HOURS.has(localHour(ts)) ? onShift(s, 'tomas', ts) : undefined;
+  return m ? AWAY_PEAK_FACTOR + (CASHIER_PEAK - AWAY_PEAK_FACTOR) * pace(m.mood) : 0;
+}
+
+/** Food on its last selling day sells faster while Priya puts the oldest in front. Null when she is not at work. */
+function frontedNow(s: GameState, ts: number): { pids: Set<string>; k: number } | null {
+  const m = onShift(s, 'priya', ts); if (!m) return null;
+  const end = morningAfter(ts, 0);
+  return { pids: new Set(s.lots.filter((l) => l.exp !== null && l.exp <= end && !l.boxed).map((l) => l.pid)), k: 1 + FRONTING * pace(m.mood) };
 }
 
 interface SellResult { sales: number; units: number; lost: number; lostBoxed: number }
 
 function sellBatch(
-  s: GameState, n: number, rng: () => number, R: Report | null, shelfSold: Record<string, number>,
+  s: GameState, n: number, rng: () => number, R: Report | null, shelfSold: Record<string, number>, ts: number,
 ): SellResult {
   const out: SellResult = { sales: 0, units: 0, lost: 0, lostBoxed: 0 };
+  const front = frontedNow(s, ts);
+  let saved = 0;
   for (let c = 0; c < n; c++) {
     for (const p of PRODUCTS) {
-      const q = (p.goodDay / GOOD_DAY_CUSTOMERS) * elasticity(s.prices[p.id], p.usual);
+      const old = !!front && front.pids.has(p.id);
+      const q = (p.goodDay / GOOD_DAY_CUSTOMERS) * elasticity(s.prices[p.id], p.usual) * (old ? front!.k : 1);
       const r = rng();
       const want = Math.floor(q) + (r < q - Math.floor(q) ? 1 : 0);
       if (want <= 0) continue;
@@ -158,6 +177,7 @@ function sellBatch(
         const rev = got * price;
         out.sales += rev;
         out.units += got;
+        if (old) saved += got * (1 - 1 / front!.k);
         s.today.cogs += cost;
         s.life.cogs += cost;
         s.today.priceWeighted += rev * (price / p.usual);
@@ -180,6 +200,7 @@ function sellBatch(
   s.life.lost += out.lost;
   s.dirt = Math.min(100, s.dirt + n * 0.5);
   s.garbage = Math.min(100, s.garbage + n * 0.6);
+  if (saved > 0) credit(s, R, 'priya', { saved });
   return out;
 }
 
@@ -274,6 +295,7 @@ function goBankrupt(s: GameState, t: number) {
   const gross = L.sales - L.cogs;
   const causes: { amt: number; text: string }[] = [
     { amt: L.bills, text: `Rent and electricity took $${L.bills.toFixed(0)}, while the shop made only $${gross.toFixed(0)} after paying for the goods it sold.` },
+    { amt: L.wages ?? 0, text: `Wages took $${(L.wages ?? 0).toFixed(0)}. A wage has to bring in more than it costs.` },
     { amt: L.waste, text: `$${L.waste.toFixed(0)} of food expired and was thrown away. You paid for it and never sold it.` },
     { amt: L.lost, text: `Empty or missing shelves lost about $${L.lost.toFixed(0)} in sales.` },
     { amt: L.interest * 4, text: `Overdraft interest added $${L.interest.toFixed(0)} to the hole.` },
@@ -343,7 +365,8 @@ export function stepHour(s: GameState, presence: Presence): void {
     s.shelves = [...s.plan];
     s.servedHours = {};
     // Weekly bills.
-    if (s.dayNo > 0 && s.dayNo % 7 === 0) {
+    const payday = s.dayNo > 0 && s.dayNo % 7 === 0;
+    if (payday) {
       for (const [name, amount] of [['Rent', RENT], ['Electricity', ELECTRICITY]] as const) {
         s.cash -= amount;
         s.today.bills += amount;
@@ -351,7 +374,10 @@ export function stepHour(s: GameState, presence: Presence): void {
         if (R) R.bills.push({ name, amount, ts: t });
       }
     }
+    staffMorning(s, R, t, payday);
   }
+  staffAsks(s, R, t);
+  unpackByStaff(s, R, t);
 
   // Trading.
   const open = h >= OPEN_HOUR && h < CLOSE_HOUR;
@@ -363,7 +389,12 @@ export function stepHour(s: GameState, presence: Presence): void {
     // Deliveries sitting in boxes cost sales.
     if (R && s.lots.some((l) => l.boxed)) R.boxedHours++;
     const cogsBefore = s.life.cogs;
-    const res = sellBatch(s, n, rng, R, shelfSold);
+    const res = sellBatch(s, n, rng, R, shelfSold, t);
+    if (cashierFactor(s, t) > 0) { // what an empty till would have lost
+      const more = Math.max(0, 1 - tillFactor(h, presence, served) / Math.max(tillFactor(h, presence, served), cashierFactor(s, t)));
+      credit(s, R, 'tomas', { customers: n * more, sales: res.sales * more });
+    }
+    cleanByStaff(s, R, t);
     if (R) {
       R.cogs += s.life.cogs - cogsBefore;
       R.sales += res.sales; R.units += res.units; R.customers += n; R.lost += res.lost; R.lostBoxed += res.lostBoxed;
@@ -383,7 +414,7 @@ export function stepHour(s: GameState, presence: Presence): void {
   }
 
   // Close of day: reputation.
-  if (h === CLOSE_HOUR) closeDay(s, R, t);
+  if (h === CLOSE_HOUR) { closeDay(s, R, t); staffEvening(s, R, t, s.today); }
 
   // Money state.
   if (s.cash < 0) {
@@ -401,6 +432,23 @@ export function stepHour(s: GameState, presence: Presence): void {
     R.cashEnd = s.cash;
     R.repEnd = s.rep;
   }
+}
+
+/** Priya unpacks what has arrived, before the shop trades. In a low mood it takes her a few hours. */
+function unpackByStaff(s: GameState, R: Report | null, t: number) {
+  const m = onShift(s, 'priya', t); if (!m) return;
+  const wait = Math.round((1 - pace(m.mood)) * 8) * HOUR_MS;
+  const ids = new Set<number>();
+  for (const l of s.lots) if (l.boxed && l.arrive + wait <= t) { l.boxed = false; ids.add(l.orderId); }
+  if (ids.size) credit(s, R, 'priya', { unpacked: ids.size });
+}
+/** Gus takes away some dirt and garbage every open hour. */
+function cleanByStaff(s: GameState, R: Report | null, t: number) {
+  const m = onShift(s, 'gus', t); if (!m) return;
+  const can = CLEAN_PER_HOUR * pace(m.mood);
+  const cleaned = Math.min(s.dirt, can), bags = Math.min(s.garbage, can);
+  s.dirt -= cleaned; s.garbage -= bags;
+  credit(s, R, 'gus', { cleaned, bags });
 }
 
 /**
@@ -447,6 +495,9 @@ function closeDay(s: GameState, R: Report | null, _t: number) {
   // Regulars who asked for something and now find it on the shelf are happy.
   if (REQUEST_ITEMS.some((it) => it.pid && (s.requests[it.id] ?? 0) >= 3 && s.shelves.includes(it.pid) && okStock(s, it.pid) > 0)) d += 1;
   d = Math.max(-4, Math.min(3, d));
+  const till = onShift(s, 'tomas', _t - HOUR_MS); // regulars like the cashier
+  if (till) d += CASHIER_REP * pace(till.mood);
+  d = round2(d);
   s.rep = Math.max(0, Math.min(100, s.rep + d));
   if (R) R.notes.push(`Reputation ${d >= 0 ? '+' : ''}${d} for the day.`);
 }
@@ -518,6 +569,7 @@ export function migrateSave(raw: unknown): GameState | null {
   s.standing ??= [];
   s.nextStandingId ??= 1 + Math.max(0, ...s.standing.map((o) => o.id));
   s.standing = s.standing.filter((o) => PRODUCT_BY_ID[o.pid]);
+  if (s.staff) s.staff = s.staff.filter((m) => m && STAFF_BY_ID[m.id] && Number.isFinite(m.mood)); // (old saves have no staff: nothing is added)
   return s;
 }
 
@@ -704,7 +756,7 @@ export function openingCrowd(s: GameState, now: number): ActionResult & { sales?
   s.energy = Math.max(0, s.energy - RUSH_COST); // serving a rush costs 20
   const rng = mulberry32(hash(s.seed, 4242));
   const sold: Record<string, number> = {};
-  const res = sellBatch(s, OPENING_CROWD, rng, null, sold);
+  const res = sellBatch(s, OPENING_CROWD, rng, null, sold, now);
   if (isOpenHour(now)) makeQuestion(s, rng, now, null);
   return { ok: true, msg: `${OPENING_CROWD} customers came in and spent $${res.sales.toFixed(2)}.`, sales: res.sales, customers: OPENING_CROWD };
 }
@@ -728,7 +780,7 @@ export function serveRush(s: GameState, now: number): ActionResult & { sales?: n
   s.serveCount++;
   const n = rushSize(s, now);
   const rng = mulberry32(hash(s.seed, hi, 9000 + s.serveCount));
-  const res = sellBatch(s, n, rng, null, {});
+  const res = sellBatch(s, n, rng, null, {}, now);
   if (rng() < 0.7) makeQuestion(s, rng, now, null);
   return { ok: true, msg: `Served ${n} customers: $${res.sales.toFixed(2)}.`, sales: res.sales, customers: n };
 }
@@ -737,17 +789,19 @@ export function serveRush(s: GameState, now: number): ActionResult & { sales?: n
 
 export function dayTotals(s: GameState): { sales: number; profit: number; waste: number } {
   const T = s.today;
-  return { sales: T.sales, waste: T.waste, profit: T.sales - T.cogs - T.waste - T.bills - T.interest };
+  return { sales: T.sales, waste: T.waste, profit: T.sales - T.cogs - T.waste - T.bills - T.interest - (T.wages ?? 0) - (T.extra ?? 0) };
 }
 
-export function nextBills(s: GameState, now: number): { inDays: number; total: number } {
+export function nextBills(s: GameState, now: number): { inDays: number; total: number; fixed: number; wages: { id: StaffId; name: string; days: number; amount: number }[] } {
   // Bills hit at 07:00 on the morning when the day counter is a multiple of 7.
   const morning = new Date(now);
   morning.setHours(OPEN_HOUR, 0, 0, 0);
   let k = (7 - (s.dayNo % 7)) % 7;
   if (k === 0 && (s.dayNo === 0 || now >= morning.getTime())) k = 7;
   morning.setDate(morning.getDate() + k);
-  return { inDays: Math.max(0, Math.ceil((morning.getTime() - now) / DAY_MS)), total: RENT + ELECTRICITY };
+  const fixed = RENT + ELECTRICITY;
+  const wages = (s.staff ?? []).map((m) => { const days = daysOwedBy(m, s.nextHour, morning.getTime()); return { id: m.id, name: STAFF_BY_ID[m.id].name, days, amount: round2(days * dayWage(m.id)) }; }).filter((w) => w.days > 0);
+  return { inDays: Math.max(0, Math.ceil((morning.getTime() - now) / DAY_MS)), total: round2(fixed + wages.reduce((a, w) => a + w.amount, 0)), fixed, wages };
 }
 
 export function overdraftDaysLeft(s: GameState, now: number): number | null {
