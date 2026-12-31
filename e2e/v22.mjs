@@ -62,14 +62,14 @@ for (const [W, H] of [[390, 844], [360, 800]]) {
   await still('a price step', `[data-act="price:${pid}:0.1"]`); await still('a price step down', `[data-act="price:${pid}:-0.1"]`); await still('a filter on the shelf', '[data-act="scat:dairy"]');
   await plays('back to the shelves', '[data-act="spotback"]');
   // the skip-ahead window had the same fault
-  { await p.waitForTimeout(480); const b = await p.locator('#p-clock').boundingBox(); await p.mouse.move(b.x + 20, b.y + 20); await p.mouse.down(); await p.waitForTimeout(700); await p.mouse.up(); await p.waitForTimeout(480);
+  { await p.waitForTimeout(480); const b = await set(() => { const r = document.querySelector('#p-clock').getBoundingClientRect(); return { x: r.x, y: r.y }; }); /* (in one step: the pill is redrawn all the time) */ await p.mouse.move(b.x + 20, b.y + 20); await p.mouse.down(); await p.waitForTimeout(700); await p.mouse.up(); await p.waitForTimeout(480);
     const r = await frames('[data-act="jd:1"]', '#pop'); check(`${W}: no blink: a step in the skip-ahead window`, r.min === 1 && r.n > 10, JSON.stringify(r)); await set(() => document.querySelector('.popover [data-act="skipClose"]').click()); }
 
   // ---- 2. the bar at the bottom: solid, so what is under it changes no pixel of it, down to the tabs (at the very sides only down to the round corners)
   const solid = async (name) => {
     const tabs = await p.locator('#tabs').boundingBox();
     await p.waitForTimeout(500);
-    const at = async (y) => { await set((y) => { document.querySelector('#panel').scrollTop = y; }, y); await p.waitForTimeout(80); const r = await p.locator('#panel .sticky').boundingBox(); return { r, png: Buffer.concat([await p.screenshot({ clip: { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 30 } }), await p.screenshot({ clip: { x: r.x + 26, y: r.y + 1, width: r.width - 52, height: tabs.y - r.y - 2 } })]) }; };
+    const at = async (y) => { await set((y) => { document.querySelector('#panel').scrollTop = y; }, y); await p.waitForTimeout(80); const r = await set(() => { const b = document.querySelector('#panel .sticky').getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }); return { r, png: Buffer.concat([await p.screenshot({ clip: { x: r.x + 2, y: r.y + 1, width: r.width - 4, height: r.height - 30 } }), await p.screenshot({ clip: { x: r.x + 26, y: r.y + 1, width: r.width - 52, height: tabs.y - r.y - 2 } })]) }; };
     const max = await set(() => { const e = document.querySelector('#panel'); return e.scrollHeight - e.clientHeight; });
     const base = await at(0), bad = []; for (const y of [37, 61, 90, 123, 171, 220]) if (y < max - 14) { const s = await at(y); if (s.r.y !== base.r.y || !s.png.equals(base.png)) bad.push(y); }
     const css = await set(() => { const c = getComputedStyle(document.querySelector('#panel .sticky')); return `${c.backgroundColor} ${c.backgroundImage} ${c.opacity}`; });
