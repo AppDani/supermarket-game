@@ -2,12 +2,14 @@
 import {
   AWAY_PEAK_FACTOR, CLOSE_HOUR, DAY_MS, ELECTRICITY, ENERGY_MAX, ENERGY_PER_HOUR, ENERGY_EXTRA_MAX, MIN_PER_ENERGY, CHORE_COST, RUSH_COST, COFFEE_PRICE, COFFEE_ENERGY, COFFEE_PER_DAY, GOOD_DAY_CUSTOMERS,
   HOUR_MS, HOUR_WEIGHT, OPENING_CROWD, OPEN_HOUR, OVERDRAFT_DAYS, OVERDRAFT_RATE, PEAK_HOURS, PRODUCTS, STARTER_PRODUCTS,
-  PRODUCT_BY_ID, RENT, REQUEST_ITEMS, SUPPLIER, SERVED_FACTOR, SHELF_CAP, START_CASH, START_SLOTS, MAX_SLOTS, SPOT_COSTS,
+  PRODUCT_BY_ID, RENT, REQUEST_ITEMS, HOME_SUPPLIER, SUPPLIER_BY_ID, SERVED_FACTOR, SHELF_CAP, START_CASH, START_SLOTS, MAX_SLOTS, SPOT_COSTS,
   BARE_LOST, BARE_UNITS, CASHIER_PEAK, CASHIER_REP, CLEAN_DRAW, CLEAN_PER_HOUR, FRONTING, MOST_LOST, STAFF_BY_ID, dayWage,
 } from './data';
 import { hash, mulberry32, normal } from './rng';
 import { credit, daysOwedBy, onShift, pace, staffAsks, staffEvening, staffMorning } from './staff';
-import type { DayStats, GameState, Lot, Presence, Question, RepCause, Report, StaffId, StandingFields, StandingOrder, StandingRun } from './types';
+import { cranePull } from './rival';
+import { arrivesAt, dealPct, dealToday, feltPrice, grossOf, listPrice, noteOrder, qualityDraw, sells, shortOf, shortRisk, sizePct, supplierOf, suppliersEvening } from './suppliers';
+import type { DayStats, GameState, Lot, Presence, Question, RepCause, Report, StaffId, StandingFields, StandingOrder, StandingRun, SupplierId } from './types';
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -114,6 +116,22 @@ export function elasticity(price: number, usual: number): number {
   return Math.max(0, Math.min(1.5, Math.pow(usual / price, 2.5)));
 }
 
+/** The supplier of the batch that is sold next (the oldest one unpacked): what customers find on the shelf. */
+export function onOffer(s: GameState, pid: string): SupplierId {
+  let best: Lot | undefined;
+  for (const l of s.lots) if (l.pid === pid && !l.boxed && l.qty > 0 && (!best || (l.exp ?? Infinity) < (best.exp ?? Infinity) || (l.exp === best.exp && l.arrive < best.arrive))) best = l;
+  return supplierOf(best);
+}
+export interface Pull { want: number; toCrane: number; felt: number }
+/**
+ * How much of a product customers want at your price, against a normal day at the usual price (1): the usual price, the quality on the shelf and
+ * the shop across the street. `toCrane` is the part that goes to Crane's Market because of the price; `felt` is what the price feels like.
+ */
+export function demand(s: GameState, pid: string, sup: SupplierId = onOffer(s, pid), price = s.prices[pid]): Pull {
+  const p = PRODUCT_BY_ID[pid], felt = feltPrice(sup, price, p.usual), base = elasticity(felt, p.usual) * qualityDraw(sup), pull = cranePull(s, pid, felt);
+  return { want: base * (1 - pull.lost) * (1 + pull.won), toCrane: base * pull.lost, felt };
+}
+
 export function traffic(s: GameState): number {
   let t = 0.6 + (0.8 * s.rep) / 100;
   if (s.dirt > 80) t *= 0.92;
@@ -155,16 +173,19 @@ function sellBatch(
   const out: SellResult = { sales: 0, units: 0, buyers: 0, lost: 0, lostBoxed: 0 };
   const front = frontedNow(s, ts);
   let saved = 0;
+  const pulls: Record<string, Pull> = {}; // looked up again only when a batch may have run out
   for (let c = 0; c < n; c++) {
     const before = out.units;
     for (const p of PRODUCTS) {
       const old = !!front && front.pids.has(p.id);
-      const q = (p.goodDay / GOOD_DAY_CUSTOMERS) * elasticity(s.prices[p.id], p.usual) * (old ? front!.k : 1);
+      const pull = (pulls[p.id] ??= demand(s, p.id));
+      const q = (p.goodDay / GOOD_DAY_CUSTOMERS) * pull.want * (old ? front!.k : 1);
       const r = rng();
       const want = Math.floor(q) + (r < q - Math.floor(q) ? 1 : 0);
-      if (want <= 0) continue;
       const price = s.prices[p.id];
       const onShelf = s.shelves.includes(p.id);
+      if (R && onShelf && pull.toCrane > 0 && okStock(s, p.id) > 0) (R.crane ??= {})[p.id] = (R.crane[p.id] ?? 0) + (p.goodDay / GOOD_DAY_CUSTOMERS) * pull.toCrane * price;
+      if (want <= 0) continue;
       if (!onShelf) continue; // customers do not miss what you never stocked
       let got = 0;
       if (onShelf) {
@@ -181,7 +202,8 @@ function sellBatch(
         if (old) saved += got * (1 - 1 / front!.k);
         s.today.cogs += cost;
         s.life.cogs += cost;
-        s.today.priceWeighted += rev * (price / p.usual);
+        s.today.priceWeighted += rev * (pull.felt / p.usual);
+        delete pulls[p.id];
       }
       const miss = want - got;
       if (miss > 0) {
@@ -288,6 +310,7 @@ function ensureReport(s: GameState, t: number): Report {
       cashStart: s.cash, cashEnd: s.cash, repStart: s.rep, repEnd: s.rep, boxedHours: 0, notes: [],
     };
     s.leftoverQuestions = 0;
+    if (s.bargained) { s.report.bargained = s.bargained; s.bargained = 0; }
   }
   return s.report;
 }
@@ -337,11 +360,19 @@ export function stepHour(s: GameState, presence: Presence): void {
   for (const o of s.orders) {
     if (!o.arrived && o.arriveTs <= t) {
       o.arrived = true;
+      const short = shortOf(s, o);
+      if (short) { // what is missing is paid back at once
+        o.short = short;
+        s.cash = round2(s.cash + short.refund);
+        s.life.ordered = round2(s.life.ordered - short.refund);
+        if (R) (R.short ??= []).push({ orderId: o.id, ts: o.arriveTs, supplier: supplierOf(o), ...short });
+      }
       for (const l of o.lines) {
-        const p = PRODUCT_BY_ID[l.pid];
+        const p = PRODUCT_BY_ID[l.pid], qty = l.qty - (short?.lines.find((m) => m.pid === l.pid)?.qty ?? 0);
+        if (qty <= 0) continue;
         s.lots.push({
-          pid: l.pid, qty: l.qty, arrive: o.arriveTs, exp: p.lasts ? o.arriveTs + p.lasts * DAY_MS : null,
-          boxed: true, unitCost: l.unitCost, orderId: o.id,
+          pid: l.pid, qty, arrive: o.arriveTs, exp: p.lasts ? o.arriveTs + p.lasts * DAY_MS : null,
+          boxed: true, unitCost: l.unitCost, orderId: o.id, ...(o.supplier ? { supplier: o.supplier } : {}),
         });
       }
       if (R) R.deliveries.push({ orderId: o.id, ts: o.arriveTs });
@@ -416,7 +447,7 @@ export function stepHour(s: GameState, presence: Presence): void {
   }
 
   // Close of day: reputation.
-  if (h === CLOSE_HOUR) { closeDay(s, R, t); staffEvening(s, R, t, s.today); }
+  if (h === CLOSE_HOUR) { closeDay(s, R, t); staffEvening(s, R, t, s.today); suppliersEvening(s, t); }
 
   // Money state.
   if (s.cash < 0) {
@@ -598,6 +629,7 @@ export function migrateSave(raw: unknown): GameState | null {
   s.standing ??= [];
   s.nextStandingId ??= 1 + Math.max(0, ...s.standing.map((o) => o.id));
   s.standing = s.standing.filter((o) => PRODUCT_BY_ID[o.pid]);
+  for (const o of s.standing) o.supplier = supplierOf(o); // (orders and stock without a supplier count as Hillside's, see supplierOf)
   if (s.staff) s.staff = s.staff.filter((m) => m && STAFF_BY_ID[m.id] && Number.isFinite(m.mood)); // (old saves have no staff: nothing is added)
   return s;
 }
@@ -619,8 +651,8 @@ export function nextRunAfter(now: number): number {
 /** The settings a standing order has at the run at `runTs` (a pending change applies from its start). */
 export function standingAt(so: StandingOrder, runTs: number): StandingFields & { cancelled: boolean } {
   const p = so.pending;
-  if (p && runTs >= p.from) return { qty: p.qty, days: p.days, paused: p.paused, cancelled: !!p.cancel };
-  return { qty: so.qty, days: so.days, paused: so.paused, cancelled: false };
+  if (p && runTs >= p.from) return { qty: p.qty, days: p.days, paused: p.paused, supplier: p.supplier ?? supplierOf(so), cancelled: !!p.cancel };
+  return { qty: so.qty, days: so.days, paused: so.paused, supplier: supplierOf(so), cancelled: false };
 }
 
 /** Next run that will actually place an order, or null when paused, cancelled or no days chosen. */
@@ -635,7 +667,7 @@ export function nextStandingRun(so: StandingOrder, now: number): number | null {
   return null;
 }
 
-export function standingCostPerRun(pid: string, qty: number): number { return round2(qty * PRODUCT_BY_ID[pid].cost); }
+export function standingCostPerRun(pid: string, qty: number, sup: SupplierId = HOME_SUPPLIER): number { return round2(qty * listPrice(sup, pid)); }
 
 export function findStanding(s: GameState, pid: string): StandingOrder | undefined { return (s.standing ?? []).find((o) => o.pid === pid); }
 
@@ -648,18 +680,19 @@ export function liveStanding(s: GameState, pid: string, now: number): StandingOr
 /** What the editor starts from: the order's settings at the next run (paused stays paused), or defaults for a new one. */
 export function standingDraft(so: StandingOrder | undefined, now: number): StandingFields {
   const eff = so ? standingAt(so, nextRunAfter(now)) : null;
-  return { qty: eff?.qty ?? 10, days: eff ? [...eff.days] : [...EVERY_DAY], paused: eff && !eff.cancelled ? eff.paused : false };
+  return { qty: eff?.qty ?? 10, days: eff ? [...eff.days] : [...EVERY_DAY], paused: eff && !eff.cancelled ? eff.paused : false, supplier: eff?.supplier ?? HOME_SUPPLIER };
 }
 
 /** Set up or change the standing order for a product. Changes start at the next 06:00 run, never mid-run. */
 export function setStanding(s: GameState, now: number, pid: string, patch: Partial<StandingFields>): ActionResult {
   if (!PRODUCT_BY_ID[pid]) return fail('Unknown product.');
+  if (patch.supplier && !sells(patch.supplier, pid)) return fail(`${SUPPLIER_BY_ID[patch.supplier].name} does not sell ${PRODUCT_BY_ID[pid].name.toLowerCase()}.`);
   s.standing ??= [];
   const from = nextRunAfter(now);
   let so = findStanding(s, pid);
   if (!so) {
     const qty = Math.max(1, Math.min(500, Math.round(patch.qty ?? 10)));
-    so = { id: (s.nextStandingId ??= 1), pid, supplier: SUPPLIER.id, qty, days: [...(patch.days ?? EVERY_DAY)].sort(), paused: !!patch.paused, from };
+    so = { id: (s.nextStandingId ??= 1), pid, supplier: patch.supplier ?? HOME_SUPPLIER, qty, days: [...(patch.days ?? EVERY_DAY)].sort(), paused: !!patch.paused, from };
     s.nextStandingId = so.id + 1;
     s.standing.push(so);
     return { ok: true, msg: `Repeat order set: ${qty} ${PRODUCT_BY_ID[pid].name}. First run ${runWord(now, from)} 06:00.` };
@@ -668,7 +701,7 @@ export function setStanding(s: GameState, now: number, pid: string, patch: Parti
   const next = {
     from, cancel: false,
     qty: Math.max(1, Math.min(500, Math.round(patch.qty ?? cur.qty))),
-    days: [...(patch.days ?? cur.days)].sort(), paused: patch.paused ?? cur.paused,
+    days: [...(patch.days ?? cur.days)].sort(), paused: patch.paused ?? cur.paused, supplier: patch.supplier ?? cur.supplier ?? supplierOf(so),
   };
   // Also keep earlier pending changes that have not started yet.
   so.pending = next;
@@ -699,14 +732,14 @@ function runStandingOrders(s: GameState, R: Report | null, t: number) {
       const p = so.pending;
       so.pending = undefined;
       if (p.cancel) continue; // gone
-      so.qty = p.qty; so.days = p.days; so.paused = p.paused;
+      so.qty = p.qty; so.days = p.days; so.paused = p.paused; so.supplier = p.supplier ?? supplierOf(so);
     }
     keep.push(so);
     if (t < so.from || so.paused || so.qty <= 0 || !so.days.includes(new Date(t).getDay())) continue;
-    const cost = standingCostPerRun(so.pid, so.qty);
-    const run: StandingRun = { ts: t, pid: so.pid, qty: so.qty, cost, ok: false };
+    const supplier = supplierOf(so), cost = standingCostPerRun(so.pid, so.qty, supplier);
+    const run: StandingRun = { ts: t, pid: so.pid, qty: so.qty, cost, ok: false, supplier };
     if (s.cash + 1e-9 >= cost) {
-      const r = placeOrder(s, t, [{ pid: so.pid, qty: so.qty }], { discount: false, standing: so.id });
+      const r = placeOrder(s, t, [{ pid: so.pid, qty: so.qty }], { discount: false, standing: so.id, supplier });
       run.ok = r.ok; run.arriveTs = r.arriveTs;
     }
     log.unshift(run);
@@ -716,43 +749,43 @@ function runStandingOrders(s: GameState, R: Report | null, t: number) {
   s.standing = keep;
 }
 
-export const SUPPLIER_DISCOUNTS = [{ min: 800, pct: 7 }, { min: 400, pct: 4 }];
-
-export function orderQuote(lines: { pid: string; qty: number }[]) {
-  let gross = 0;
-  for (const l of lines) gross += l.qty * PRODUCT_BY_ID[l.pid].cost;
-  const tier = SUPPLIER_DISCOUNTS.find((d) => gross >= d.min);
-  const pct = tier ? tier.pct : 0;
-  return { gross: round2(gross), pct, total: round2(gross * (1 - pct / 100)) };
+export interface Quote { gross: number; pct: number; total: number; size: number; deal: number }
+/** What an order costs now. The volume discount and a bargained one do not add up: the better one counts. */
+export function orderQuote(lines: { pid: string; qty: number }[], sup: SupplierId = HOME_SUPPLIER, s?: GameState): Quote {
+  const gross = grossOf(sup, lines), size = sizePct(sup, gross), deal = s ? dealPct(s, sup, gross) : 0, pct = Math.max(size, deal);
+  return { gross, pct, total: round2(gross * (1 - pct / 100)), size, deal };
 }
 
-export function placeOrder(s: GameState, now: number, lines: { pid: string; qty: number }[], opts: { discount?: boolean; standing?: number } = {}): ActionResult & { arriveTs?: number; total?: number } {
+export function placeOrder(
+  s: GameState, now: number, lines: { pid: string; qty: number }[], opts: { discount?: boolean; standing?: number; supplier?: SupplierId } = {},
+): ActionResult & { arriveTs?: number; total?: number } {
+  const sup = opts.supplier ?? HOME_SUPPLIER;
   lines = lines.filter((l) => l.qty > 0);
   if (!lines.length) return fail('Nothing to order.');
-  let q = orderQuote(lines);
-  if (opts.discount === false) q = { gross: q.gross, pct: 0, total: q.gross };
+  const strange = lines.find((l) => !sells(sup, l.pid));
+  if (strange) return fail(`${SUPPLIER_BY_ID[sup].name} does not sell ${PRODUCT_BY_ID[strange.pid].name.toLowerCase()}.`);
+  let q = orderQuote(lines, sup, s);
+  if (opts.discount === false) q = { gross: q.gross, pct: 0, total: q.gross, size: 0, deal: 0 };
   if (q.total > s.cash + 1e-9) return fail('Not enough cash for this order.');
-  const f = 1 - q.pct / 100;
-  const fresh = lines.some((l) => PRODUCT_BY_ID[l.pid].fresh);
-  const slow = lines.some((l) => !PRODUCT_BY_ID[l.pid].fresh);
+  const f = 1 - q.pct / 100, bargained = q.deal > q.size, risk = shortRisk(sup, bargained ? q.pct : 0);
   // Fresh and other goods travel separately.
-  const groups: { fresh: boolean; lines: typeof lines }[] = [];
-  if (fresh) groups.push({ fresh: true, lines: lines.filter((l) => PRODUCT_BY_ID[l.pid].fresh) });
-  if (slow) groups.push({ fresh: false, lines: lines.filter((l) => !PRODUCT_BY_ID[l.pid].fresh) });
-  for (const g of groups) {
-    const total = g.lines.reduce((a, l) => a + l.qty * PRODUCT_BY_ID[l.pid].cost * f, 0);
+  for (const fresh of [true, false]) {
+    const part = lines.filter((l) => PRODUCT_BY_ID[l.pid].fresh === fresh);
+    if (!part.length) continue;
     s.orders.push({
       id: s.nextOrderId++,
-      lines: g.lines.map((l) => ({ pid: l.pid, qty: l.qty, unitCost: round2(PRODUCT_BY_ID[l.pid].cost * f) })),
-      placedTs: now,
-      arriveTs: g.fresh ? morningAfter(now, 0) : morningAfter(now, 2),
-      total: round2(total), arrived: false, ...(opts.standing ? { standing: opts.standing } : {}),
+      lines: part.map((l) => ({ pid: l.pid, qty: l.qty, unitCost: round2(listPrice(sup, l.pid) * f) })),
+      placedTs: now, arriveTs: arrivesAt(now, sup, part[0].pid),
+      total: round2(part.reduce((a, l) => a + l.qty * listPrice(sup, l.pid) * f, 0)), arrived: false, ...(opts.standing ? { standing: opts.standing } : {}),
+      ...(sup === HOME_SUPPLIER ? {} : { supplier: sup }), ...(q.pct ? { pct: q.pct } : {}), ...(bargained ? { bargained } : {}), ...(risk ? { shortRisk: risk } : {}),
     });
   }
   s.cash = round2(s.cash - q.total);
   s.life.ordered += q.total;
   if (s.cash >= 0) s.overdraftSince = null;
-  return { ok: true, msg: `Ordered for $${q.total.toFixed(2)}.`, arriveTs: s.orders[s.orders.length - 1].arriveTs, total: q.total };
+  if (bargained) { dealToday(s, sup)!.used = true; s.bargained = round2((s.bargained ?? 0) + (q.gross * (q.deal - q.size)) / 100); }
+  noteOrder(s, sup, q.gross, now);
+  return { ok: true, msg: `Ordered from ${SUPPLIER_BY_ID[sup].name} for $${q.total.toFixed(2)}.`, arriveTs: s.orders[s.orders.length - 1].arriveTs, total: q.total };
 }
 
 export function unpackOrder(s: GameState, now: number, orderId: number): ActionResult {

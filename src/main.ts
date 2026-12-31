@@ -2,7 +2,7 @@ import './style.css';
 import { adoptPlan, nextRev, saveAction } from './sim/savesync';
 import { ShopView } from './scene/view';
 import {
-  CATEGORIES, CHORE_COST, CLOSE_HOUR, COFFEE_ENERGY, COFFEE_PRICE, ENERGY_EXTRA_MAX, ENERGY_MAX, RUSH_COST, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, STAFF, STAFF_BY_ID, SUPPLIER, dayWage,
+  CATEGORIES, CHORE_COST, CLOSE_HOUR, COFFEE_ENERGY, COFFEE_PRICE, ENERGY_EXTRA_MAX, ENERGY_MAX, RUSH_COST, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, STAFF, STAFF_BY_ID, SUPPLIER_BY_ID, dayWage,
 } from './sim/data';
 import {
   advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, liveStanding, standingDraft, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, repLine, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame,
@@ -11,7 +11,7 @@ import {
 } from './sim/engine';
 import { answer, describe } from './sim/questions';
 import { answerAsk, describeAsk, doneLine, hire, hireBlock, lastDay, letGo, member, moodWhy, moodWord, onShift, owedTo, paceWord, salesToCover, wagesPerDay } from './sim/staff';
-import type { GameState, Presence, Report, StaffId, StaffMember } from './sim/types';
+import type { GameState, Presence, Report, StaffId, StaffMember, SupplierId } from './sim/types';
 import ownerImg from './assets/owner.jpg';
 import { dayLong, dayName, hhmm, money, stamp } from './ui/format';
 import { productIcon } from './ui/icons';
@@ -43,7 +43,7 @@ let shelfCat = 'fresh';
 let orderCat = 'fresh';
 let buyConfirm = false;
 let soEdit: string | null = null;
-let soDraft: { pid: string; qty: number; days: number[]; paused: boolean } | null = null;
+let soDraft: { pid: string; qty: number; days: number[]; paused: boolean; supplier: SupplierId } | null = null;
 let popSlot: number | null = null;
 let popOrder: number | null = null;
 let shownTab: string | null = null;
@@ -499,7 +499,7 @@ function standingEditor(pid: string): string {
   const every = days.length === 7;
   const exists = !!liveStanding(state, pid, t);
   const pausedBox = exists && paused ? `<div class="pausedbox" role="status"><div class="grow"><b>Paused</b><div class="sub">Nothing is bought until you resume. Saving a change keeps it paused.</div></div><button class="btn small" data-act="soresume:${pid}">Resume</button></div>` : '';
-  return `<div class="card editor"><div class="dtop">${productIcon(pid, 'big')}<div class="grow"><b>Repeat order: ${p.name}</b><div class="sub">${SUPPLIER.name} · ${money(p.cost)} each, no discount</div></div></div>${pausedBox}
+  return `<div class="card editor"><div class="dtop">${productIcon(pid, 'big')}<div class="grow"><b>Repeat order: ${p.name}</b><div class="sub">${SUPPLIER_BY_ID.hillside.name} · ${money(p.cost)} each, no discount</div></div></div>${pausedBox}
     <div class="priceRow"><span>Amount each run</span><div class="step"><button class="btn small" data-act="soq:-5" aria-label="5 fewer" ${qty <= 5 ? 'disabled' : ''}>−5</button><span class="v">${qty}</span><button class="btn small" data-act="soq:5" aria-label="5 more">+5</button></div></div>
     <div class="muted" style="margin:6px 0 4px">Which days</div>
     <div class="days"><button class="dchip wide ${every ? 'on' : ''}" data-act="sod:all" aria-pressed="${every}">Every day</button>
@@ -525,7 +525,7 @@ function standingSection(): string {
     const nr = nextStandingRun(o, t);
     const dnames = eff.days.length === 7 ? 'Every day' : [1, 2, 3, 4, 5, 6, 0].filter((d) => eff.days.includes(d)).map((d) => ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][d]).join(' ');
     h += `<div class="card srow ${eff.paused ? 'paused' : ''}"><button class="sinfo" data-act="soedit:${o.pid}" aria-label="Edit repeat order for ${PRODUCT_BY_ID[o.pid].name}">
-      ${productIcon(o.pid)}<div class="grow"><b>${PRODUCT_BY_ID[o.pid].name} ×${eff.qty}</b><div class="sub">${dnames} · ${SUPPLIER.name}</div>
+      ${productIcon(o.pid)}<div class="grow"><b>${PRODUCT_BY_ID[o.pid].name} ×${eff.qty}</b><div class="sub">${dnames} · ${SUPPLIER_BY_ID.hillside.name}</div>
       <div class="sub">${eff.paused ? 'Paused' : nr ? 'Next run ' + arrivalPhrase(t, nr).replace(/ \(.*/, '') : 'No run planned'} · ${money(cost)} a run</div></div></button>
       <button class="btn small tog" data-act="sopause:${o.pid}" aria-pressed="${!eff.paused}">${eff.paused ? 'Resume' : 'Pause'}</button></div>`;
   }
@@ -544,7 +544,7 @@ function ordersPanel(): string {
   const counts: Record<string, number> = {};
   for (const p of PRODUCTS) if ((draft[p.id] ?? 0) > 0) counts[p.cat] = (counts[p.cat] ?? 0) + 1;
   if (soEdit) return head('Repeat order', 'Placed for you every morning at 06:00.', 'soclose') + standingEditor(soEdit);
-  let h = head(SUPPLIER.name, `You pay now. Boxes arrive later${member(state, 'priya') ? ' and Priya unpacks them.' : ' and need unpacking in the Shop tab.'}`);
+  let h = head(SUPPLIER_BY_ID.hillside.name, `You pay now. Boxes arrive later${member(state, 'priya') ? ' and Priya unpacks them.' : ' and need unpacking in the Shop tab.'}`);
   h += `<div class="deal">${nextTier ? `Spend ${money(nextTier.min, 0)} to save ${nextTier.pct}%. You are at ${money(q.gross, 0)}.` : `Best discount reached: you save ${q.pct}%.`}
     <div class="sbar teal"><i style="width:${Math.min(100, (q.gross / 800) * 100)}%"></i></div></div>`;
   h += standingSection();

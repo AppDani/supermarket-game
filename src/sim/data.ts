@@ -1,5 +1,5 @@
 // Static game data. Numbers come from docs/spec.md section 7 and section 5.
-import type { StaffId } from './types';
+import type { StaffId, SupplierId } from './types';
 
 export interface Product {
   id: string;
@@ -44,7 +44,44 @@ export const STARTER_PRODUCTS = PRODUCTS.slice(0, 8);
 
 export const PRODUCT_BY_ID: Record<string, Product> = Object.fromEntries(PRODUCTS.map((p) => [p.id, p]));
 
-export const SUPPLIER = { id: 'hillside', name: 'Hillside Wholesale' };
+// ---------- suppliers and the rival (spec section 16) ----------
+export interface Supplier {
+  id: SupplierId; name: string; person: string;
+  factor: { fresh: number; other: number }; // price against the normal cost, for fresh food and for goods that keep
+  freshMorning: 1 | 2; otherDays: number; // fresh goods come on the first or second morning, other goods after this many days
+  cats: Product['cat'][] | null; // what they sell, null = everything
+  tiers: { min: number; pct: number }[]; // volume discounts on the price list, biggest first
+  like: string; // one line on what they are like
+}
+export const SUPPLIERS: Supplier[] = [
+  { id: 'hillside', name: 'Hillside Wholesale', person: 'Marta', factor: { fresh: 1, other: 1 }, freshMorning: 1, otherDays: 2, cats: null, tiers: [{ min: 800, pct: 7 }, { min: 400, pct: 4 }], like: 'Exact and never late. What you order is what you get.' },
+  { id: 'dockside', name: 'Dockside Discount', person: 'Dex', factor: { fresh: 0.95, other: 0.82 }, freshMorning: 2, otherDays: 4, cats: null, tiers: [], like: 'Cheap, slow, and not always complete. Loves to haggle.' },
+  { id: 'greenway', name: 'Greenway Farms', person: 'Noor', factor: { fresh: 1.2, other: 1.2 }, freshMorning: 1, otherDays: 1, cats: ['fresh', 'dairy'], tiers: [], like: 'Better food at a higher price, and proud of it.' },
+];
+export const SUPPLIER_BY_ID = Object.fromEntries(SUPPLIERS.map((x) => [x.id, x])) as Record<SupplierId, Supplier>;
+export const HOME_SUPPLIER: SupplierId = 'hillside'; // stock, orders and repeat orders without a supplier (older saves) are Hillside's
+// Dex: deliveries that come short
+export const SHORT_CHANCE = 0.25;
+export const SHORT_MIN = 0.1;
+export const SHORT_MAX = 0.3;
+export const SHORT_PER_PCT = 0.02; // each percent of discount above SHORT_FREE_PCT raises the chance by this much
+export const SHORT_FREE_PCT = 4;
+// Noor: better quality
+export const QUALITY_PRICE = 1.12; // customers accept a price this much higher without minding
+export const QUALITY_DRAW = 1.08; // and buy a little more
+// Bargaining
+export const BARGAIN_MIN = 150;
+export const ASKS = [4, 8, 12] as const; // small, medium, bold
+export const REL_START = 50;
+/** Vic Crane, Crane's Market. */
+export const CRANE = {
+  low: 0.88, high: 1.08, // his prices against the usual price
+  every: 3, share: 0.35, // every 3 days he changes about a third of them
+  pull: 1.2, mostLost: 0.4, // each percent you are dearer (beyond what people notice) sends 1.2% of the sales to him
+  win: 0.2, mostWon: 0.04, // being cheaper wins a few
+  repHolds: 0.3, cleanHolds: 0.15, // the share of those people a perfect reputation and a clean shop keep
+};
+export const HIDDEN_MARGIN = 0.04; // a difference this small nobody notices
 
 export const OPEN_HOUR = 7;
 export const CLOSE_HOUR = 21; // shop is open for hours 7..20, closed from 21:00

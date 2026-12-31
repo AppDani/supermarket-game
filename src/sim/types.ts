@@ -1,3 +1,4 @@
+export type SupplierId = 'hillside' | 'dockside' | 'greenway';
 export interface Lot {
   pid: string;
   qty: number;
@@ -6,6 +7,7 @@ export interface Lot {
   boxed: boolean; // delivered but not unpacked yet: cannot be sold
   unitCost: number;
   orderId: number;
+  supplier?: SupplierId; // left out for Hillside
 }
 
 export interface OrderLine { pid: string; qty: number; unitCost: number }
@@ -17,18 +19,23 @@ export interface Order {
   total: number;
   arrived: boolean;
   standing?: number; // placed by this standing order
+  supplier?: SupplierId; // left out for Hillside
+  pct?: number; bargained?: boolean; // discount on this order, and whether it was bargained for
+  shortRisk?: number; // chance that it comes incomplete, fixed when it is placed
+  short?: Short; // it came incomplete
 }
+/** What was missing from a delivery, and the money that came back for it. */
+export interface Short { lines: { pid: string; qty: number }[]; refund: number }
 
 /** A repeat order: placed automatically at 06:00 on the chosen weekdays, paid at order time, never into overdraft. */
-export interface StandingFields { qty: number; days: number[]; paused: boolean }
+export interface StandingFields { qty: number; days: number[]; paused: boolean; supplier: SupplierId }
 export interface StandingOrder extends StandingFields {
   id: number;
   pid: string;
-  supplier: string;
   from: number; // first 06:00 run this order may take part in
-  pending?: { from: number; cancel?: boolean } & StandingFields; // a change that starts at that 06:00 run
+  pending?: { from: number; cancel?: boolean } & Omit<StandingFields, 'supplier'> & { supplier?: SupplierId }; // a change that starts at that 06:00 run
 }
-export interface StandingRun { ts: number; pid: string; qty: number; cost: number; ok: boolean; arriveTs?: number }
+export interface StandingRun { ts: number; pid: string; qty: number; cost: number; ok: boolean; arriveTs?: number; supplier?: SupplierId }
 
 export type QuestionKind = 'fresh' | 'price' | 'req';
 export interface Question {
@@ -90,6 +97,9 @@ export interface Report {
   repEnd: number;
   repDays?: number; repTs?: number; // closings in this report, and the last one
   repWhy?: Partial<Record<RepCause, number>>; // points by reason, summed over those closings
+  short?: ({ orderId: number; ts: number; supplier: SupplierId } & Short)[]; // deliveries that came incomplete
+  bargained?: number; // saved by bargaining on orders placed since the last report
+  crane?: Record<string, number>; // by product: about how much went to Crane's Market because of the price
   boxedHours: number; // hours in which a delivery was sitting unpacked
   notes: string[];
 }
@@ -139,6 +149,27 @@ export interface StaffMember {
 /** A question from an employee, answered on the same kind of card as a customer's. */
 export interface StaffAsk { id: number; who: StaffId; key: string; ts: number }
 
+// ---------- suppliers ----------
+/** Bargaining once with one supplier: what was asked on which day, the answer, and the discount it is worth. */
+export interface Deal {
+  day: number; // shop day: it holds on this day only
+  ask: number; // percent asked for
+  pct: number; // percent offered (0: no)
+  answer: 'yes' | 'counter' | 'no';
+  open?: boolean; // a counter-offer waiting for the player's answer
+  min: number; // holds for an order of at least this much (before the discount)
+  used?: boolean; // an order was placed with it
+  line: string; // what they said
+  basket: Record<string, number>; // what was in the order when asked, so a reload brings it back
+}
+export interface SupplierTie {
+  rel: number; // 0..100
+  why: MoodCause[];
+  lastDay?: number; // shop day of the last order
+  orders: number; // orders in all, at most one counted a day
+  deal?: Deal;
+}
+
 export interface GameState {
   v: 1;
   seed: number;
@@ -177,6 +208,8 @@ export interface GameState {
   staffLeft?: Partial<Record<StaffId, { ts: number; quit: boolean }>>; // who left, when, and whether it was their own choice
   staffAsk?: StaffAsk; // the one open question from an employee
   nextAskId?: number;
+  ties?: Partial<Record<SupplierId, SupplierTie>>; // how it goes with each supplier (old saves have none: everybody starts neutral)
+  bargained?: number; // saved by bargaining since the last report
   overdraftSince: number | null;
   bankrupt: null | { ts: number; reasons: string[] };
   today: DayStats;

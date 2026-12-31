@@ -211,7 +211,7 @@ describe('eighteen products, ten spots', () => {
     const a = dayWithMix(['bread', 'milk', 'eggs', 'bananas', 'water', 'coffee', 'toilet', 'lactosefree']);
     const b = dayWithMix(['bread', 'milk', 'eggs', 'bananas', 'water', 'pasta', 'coffee', 'apples']);
     console.log('mix A', a.toFixed(0), 'mix B', b.toFixed(0));
-    for (const v of [a, b]) { expect(v).toBeGreaterThan(740); expect(v).toBeLessThan(890); }
+    for (const v of [a, b]) { expect(v).toBeGreaterThan(720); expect(v).toBeLessThan(890); }
   });
   it('stocking a requested product cuts those requests', () => {
     const count = (stock: boolean) => {
