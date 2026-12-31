@@ -33,7 +33,7 @@ const mk = async (block) => {
   const frames = new Set(); let standing = new Set(), standImg = 'none', walkImg = 'none';
   for (let i = 0; i < 150; i++) {
     await page.waitForTimeout(100);
-    const r = await page.evaluate(() => [...document.querySelectorAll('.stage .pp')].map((e) => ({ who: e.querySelector('img')?.src.match(/people\/([a-z]+)/)?.[1], wf: e.dataset.wf, mv: e.dataset.mv, walkShown: e.querySelector('.wk') && getComputedStyle(e.querySelector('.wk')).display !== 'none', standShown: e.querySelector('.bd img') && getComputedStyle(e.querySelector('.bd img')).visibility !== 'hidden' })));
+    const r = await page.evaluate(() => [...document.querySelectorAll('.stage .pp')].map((e) => ({ who: e.querySelector('img')?.src.match(/(?:people|assets)\/([a-z]+)/)?.[1], wf: e.dataset.wf, mv: e.dataset.mv, walkShown: e.querySelector('.wk') && getComputedStyle(e.querySelector('.wk')).display !== 'none', standShown: e.querySelector('.bd img') && getComputedStyle(e.querySelector('.bd img')).visibility !== 'hidden' })));
     for (const p of r) { if (p.who === 'haddad' && p.wf !== undefined && p.wf !== '-1') { frames.add(p.wf); walkImg = p.walkShown && !p.standShown ? 'walk only' : 'both/none'; } if (p.who === 'okafor' && i < 20) { standing.add(p.wf); standImg = !p.walkShown && p.standShown ? 'standing only' : 'both/none'; } }
   }
   check('a walking customer shows several different frames', frames.size >= 6, [...frames].join(' '));

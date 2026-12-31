@@ -1,4 +1,4 @@
-// Frame rate with a full shop. usage: node e2e/fps-full.mjs [baseUrl]   (390x844, plain and 4x CPU slowdown)
+// Frame rate with a full shop. usage: node e2e/fps-full.mjs [baseUrl] [staff]   (390x844, plain and 4x CPU slowdown)
 import { chromium } from 'playwright';
 const base = process.argv[2] || 'http://localhost:5199/supermarket-game/';
 const b = await chromium.launch();
@@ -6,6 +6,7 @@ for (const rate of [1, 4]) {
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true });
   const p = await ctx.newPage();
   await p.goto(base); await p.waitForFunction(() => window.__shop?.scene);
+  if (process.argv.includes('staff')) await p.evaluate(() => { const h = window.__shop, d = () => ({ days: 0, customers: 0, sales: 0, unpacked: 0, saved: 0, cleaned: 0, bags: 0 }); h.state.staff = ['tomas', 'priya', 'gus'].map((id) => ({ id, from: h.now() - 9e7, owed: 1, days: 1, mood: 70, why: [], low: 0, done: d() })); h.refresh(); const s = h.scene; s.update({ ...s.lastOpts, open: true, staff: ['tomas', 'priya', 'gus'] }); s.update = () => {}; }); // (always open in the picture)
   await p.waitForTimeout(5000); // sheets load after the shop is shown
   await p.evaluate(() => { const s = window.__shop.scene; s.rush?.(8); s.seedCustomers?.(6); });
   const cdp = await ctx.newCDPSession(p); await cdp.send('Emulation.setCPUThrottlingRate', { rate });

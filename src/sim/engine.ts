@@ -134,7 +134,7 @@ const cleanFactor = (s: GameState, ts: number) => (s.dirt < 25 && s.garbage < 25
 function tillFactor(h: number, presence: Presence, served: boolean): number {
   return served ? SERVED_FACTOR : presence === 'away' && PEAK_HOURS.has(h) ? AWAY_PEAK_FACTOR : 1;
 }
-/** The till at a busy hour with Tomás behind it (slower when the mood is low), 0 without him. */
+/** The till at a busy hour with Tomás behind it (slower when the mood is low), 0 without a cashier. */
 function cashierFactor(s: GameState, ts: number): number {
   const m = PEAK_HOURS.has(localHour(ts)) ? onShift(s, 'tomas', ts) : undefined;
   return m ? AWAY_PEAK_FACTOR + (CASHIER_PEAK - AWAY_PEAK_FACTOR) * pace(m.mood) : 0;

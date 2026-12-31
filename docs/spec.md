@@ -242,3 +242,54 @@ Each customer look has a 12-frame walk sheet (`src/art/people/<name>-walk.webp`,
 ## Design pass 11: people keep a gap, a rush arrives one after another (test)
 
 Drawing only (`src/sim`, saves and art unchanged). People going the same way keep at least `FOLLOW_GAP` (40 art units) behind the one ahead: within a lane (34 units wide), heading within 60 degrees of the same way, and moving (or waiting themselves), the one behind slows to the leader's speed plus what the gap allows, and waits a moment when it is closer than that; people going opposite ways ignore each other and pass. The owner never gives way, so her trips take exactly as long as in an empty shop (customers do give way to her). I must also be behind them along their way, so two people can never wait for each other; anyone held for 3 s ignores the rule for 1.5 s. A rush group is created at once (it holds looks and line places as before) but each person comes round the corner 1.5 to 3.4 s after the previous one (hidden until then, dropped when the shop closes), and nobody is put on top of someone still at the corner. The walk frame still follows the distance really walked, so a person who slows steps slower and a person who waits stands still; the walk layer hands over to the standing picture only after 0.9 s without moving (1.2 s while waiting for a gap), with some hysteresis on the speed, so a line that shuffles forward does not flick between the pictures. The loaded walk sheets are kept as `Image` objects: before, a sheet was fetched again for each new person drawn with it (the preloaded picture was garbage collected and dropped from the browser's memory cache), so a phone could download or decode it several times. Now each sheet is requested once. Checks: `e2e/flow.mjs` (5 simulated busy minutes with rushes, owner chores and an open question, three seeds: overlap time, nobody stands still, owner trip times, rush gaps, flicker, one request per sheet), shots with `e2e/v18.mjs`.
+
+## 15. First employees (step 2 of growing)
+
+**The lesson:** when to stop doing everything yourself, and that a wage has to earn itself back.
+
+| Who | Job | Wage | What the wage buys |
+|---|---|---|---|
+| Tomás, friendly, good with regulars, a bit slow | Cashier | $420 a week, $60 a day | Serves the busy hours, also while you are away (`CASHIER_PEAK` 1.25: 0.88 with nobody at the till, about 1.5 when you serve the line yourself). Regulars like the shop a little more: reputation +0.5 a day. |
+| Priya, fast, organised, hates waste | Stock clerk | $385 a week, $55 a day | Unpacks deliveries as they arrive. Puts the oldest food in front: food on its last day sells 30% faster. Warns about food close to its date in the "Do this now" hint. |
+| Gus, calm, steady, has seen many shops come and go | Cleaner | $245 a week, $35 a day | Takes away 10 points of dirt and of garbage per open hour. A shop that is clean all day draws 6% more people. |
+
+Nobody orders, sets prices or plans shelves: those stay the player's job.
+
+**Where it lives.** In the Shop tab, as a Staff row above the chores, because that is where the player does by hand the work that somebody could be hired for. The row opens a tall Staff panel (back button to the Shop tab). There is no sixth tab. The Money tab shows the wages and has a button to the same panel.
+
+**Hiring.** From day 1, free, no energy, when the cash covers the first week's wage. Work starts at the next 07:00; until then it can be called off for nothing. The card says what the wage costs a day and how much more the shop has to sell to cover it (from the share of sales the shop really keeps).
+
+**Wages.** By days worked, paid with the weekly bills and under the same overdraft rules. A wage is a cost on the day it is worked (day's profit, report, Money tab) and leaves the cash on payday, so the report's profit does not count it a second time. The next bills show the wages with the days that will be owed by then.
+
+**Mood.** One number from 0 to 100, starting at 70. Full pace from 50 up, down to half pace at 0. Causes, looked at when the shop closes:
+- Tomás: empty shelves (-5 or -9), customers left angry (-4 each, two at most), prices more than 15% above normal (-4), full shelves (+3).
+- Priya: food thrown away (-5 or -9), hardly any thrown away (+3).
+- Gus: starting in a very dirty shop (-20, once), quiet days (+2).
+- Everybody: wages paid from the overdraft (-18), a colleague let go (-6), answers to their questions.
+
+The card says the reason in words ("Food was thrown away on Thursday."). Under 20 at three closings in a row: three days' notice, shown on the card and in the report.
+
+**Questions.** At most one a week per person and one open at a time, on the same card as the customers' questions, with two or three answers. Not answered by the next evening: it is settled without you, with no effect.
+
+**Letting go.** Any time, with a confirm step. The days owed are paid at once, the reputation stays the same, the others' mood drops by 6, and the same person can be hired again after 7 days.
+
+**Report.** "Your staff": one line each on what they did, with numbers.
+
+**Same rules for present and away.** Everything runs in the hourly step (`src/sim/staff.ts`, called from `engine.ts`), with the shop's own seed, so one long jump and hour by hour give the same result. Old saves load as they are, with nobody hired, and a shop without staff plays exactly as before.
+
+**Balance** (`tests/staff-balance.test.ts`: a sensible player, 40 days, 8 seeds, hired on day 5; worth is cash, stock and the shelf spots bought, less the wages owed; average difference from the same shop with nobody hired):
+
+| | Nobody | Tomás | Priya | Gus | All three |
+|---|---|---|---|---|---|
+| Player looks in 4 times a day | $24,997 | +$1,354 | +$1,071 | +$218 | +$2,862 |
+| Player looks in twice a day | $20,764 | +$2,185 | +$924 | +$151 | +$3,657 |
+
+The first wage is affordable on day 5. Tomás is ahead for good from day 6, Priya from about day 15, Gus from day 18 to 24. In a weak shop, all three hired on day 3 lead to the overdraft around day 22; the same shop with nobody never gets there.
+
+**In the picture.** Employees come in from the street at opening and walk out at closing. Tomás takes the till; the owner then stands in the coffee corner, starts chores from there and helps next to Tomás at a rush. Gus walks a cleaning round with stops and now and then takes a bag out. Priya fetches a box from outside for each delivery and brings it to a shelf; she always carries a box in her pictures, so she stands by the shelves between trips. They follow the customers' rules: walk, keep a gap, one person per stand. Drawing only: the scene never feeds back into the sim.
+
+**Art.** Portrait, standing picture and 12-frame walk sheet per person (`scripts/still-art.mjs`, `scripts/walk-build.mjs`): Tomás 115 KB, Priya 92 KB, Gus 136 KB. Loaded only for who is hired, after the shop and the customers; the portraits also when the Staff panel is opened. If a file is missing, a plain grey figure with the name stands in.
+
+**Checks.** `e2e/staff.mjs` (hire, skip a week, wage bill, report, let go, old save), `e2e/staffshop.mjs` (the picture), `e2e/flow.mjs <url> staff` (gaps and stands with everybody at work), `e2e/v19.mjs` (shots).
+
+**Counter.** The top edge of `COUNTER_OUTLINE` now follows the worktop, monitor and plant exactly; the stock layer uses `COUNTER_STOCK_OUTLINE`, which adds the snack box on the counter, so somebody behind the counter is also behind the box.

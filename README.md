@@ -30,6 +30,7 @@ The shop then works out everything that happened, hour by hour, and shows the "W
 - Orders: product cards with profit, stock, shelf life, delivery day and "Will last until"; "Repeat daily" sets up a standing order (06:00, chosen days, skipped when cash is short).
 - Stock (back room): batches by expiry date, soonest first. The oldest is sold first.
 - Customer requests: each one shows where it stands and clears itself after a full day on the shelf.
+- Staff (Shop tab): hire Tomás (cashier), Priya (stock clerk) and Gus (cleaner). Wages go with the weekly bills; what they do also happens while you are away. Rules and balance: `docs/spec.md`, section 15.
 - "Do this now" hint on the main screen.
 
 ### Other commands
