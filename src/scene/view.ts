@@ -2,6 +2,9 @@
 // each spot's region, over the empty picture. People are flat painted sprites that walk along paths on the floor.
 import emptyUrl from '../art/shop-empty.webp';
 import fullUrl from '../art/shop-full.webp';
+import emptyHiUrl from '../art/shop-empty-hi.webp';
+import fullHiUrl from '../art/shop-full-hi.webp';
+import { camToGeo, clampCam, homeCam, panBy, toArt, zoomAt, ZOOM_MAX, type Cam, type CamView, type Geo } from './camera';
 import { productIcon } from '../ui/icons';
 import {
   ART_H, ART_W, COVER_W, CASHIER, COUNTER_Z, INTERIOR_BOTTOM, CUSTOMERS, DOOR_IN, DOOR_OUT, FACADE_Z, OCCLUDERS, PAVEMENT, PAY, PERSON_H, SHOP_BOTTOM, SHOP_TOP,
@@ -29,6 +32,7 @@ const bbox = (pts: Pt[]) => {
 function piece(parent: HTMLElement, url: string, poly: Pt[], z: number): HTMLElement {
   const b = bbox(poly);
   const e = div('piece', parent);
+  e.dataset.src = url === fullUrl ? 'f' : 'e';
   e.style.cssText = `left:${b.x0}px;top:${b.y0}px;width:${b.w}px;height:${b.h}px;z-index:${z};background-image:url(${url});background-size:${ART_W}px ${ART_H}px;background-position:${-b.x0}px ${-b.y0}px;clip-path:polygon(${poly.map((p) => `${px(p[0] - b.x0)} ${px(p[1] - b.y0)}`).join(',')})`;
   return e;
 }
@@ -42,10 +46,11 @@ function spotZ(name: string): number {
 
 type Level = 0 | 1 | 2;
 interface SpotView { half: HTMLElement[]; full: HTMLElement[]; chip: HTMLElement; level: Level; sig: string }
-interface Node { p: Pt; act?: 'enter' | 'leave' | 'end' }
+interface Node { p: Pt; act?: 'enter' | 'leave' | 'end'; pause?: number }
 interface Walker {
-  el: HTMLElement; img: HTMLElement; sprite: string; x: number; y: number; route: Node[]; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out';
+  el: HTMLElement; img: HTMLElement; sh: HTMLElement; sprite: string; x: number; y: number; route: Node[]; stage: 'in' | 'browse' | 'queue' | 'pay' | 'out' | 'owner';
   wait: number; speed: number; bob: number; inside: boolean; spot: number; hold: number; face: 1 | -1; moving: boolean;
+  v: number; ph: number; ph0: number; fs: number; // current speed, step phase, personal phase, smooth facing (-1..1)
 }
 
 // walking nodes on the floor, along the front wall; stands hang off them
@@ -77,7 +82,9 @@ export class ShopView {
   private spots: SpotView[] = [];
   private people: HTMLElement;
   private walkers: Walker[] = [];
-  private cashier: HTMLElement;
+  private cash!: { el: HTMLElement; bd: HTMLElement; head: HTMLElement | null; greet: number; who: Walker | null };
+  private base!: HTMLImageElement;
+  private t = 0;
   private dirtG: HTMLElement; private garbG: HTMLElement; private boxG: HTMLElement;
   private todM: HTMLElement; private todS: HTMLElement;
   private sign: HTMLElement; private door: HTMLElement;
@@ -101,7 +108,7 @@ export class ShopView {
     const base = document.createElement('img');
     base.className = 'base'; base.src = emptyUrl; base.alt = ''; base.draggable = false;
     base.setAttribute('width', String(ART_W)); base.setAttribute('height', String(ART_H));
-    this.stage.appendChild(base);
+    this.stage.appendChild(base); this.base = base;
     // things people can walk behind: a copy of the empty picture in their own layer
     for (const o of OCCLUDERS) piece(this.stage, emptyUrl, o.poly, o.z);
     // stock layers
@@ -116,8 +123,10 @@ export class ShopView {
     this.dirtG = div('decals', this.stage); this.dirtG.style.zIndex = '3';
     this.people = div('people', this.stage);
     this.garbG = div('decals', this.people); this.boxG = div('decals', this.people);
-    this.cashier = this.makePerson('owner', CASHIER[0], CASHIER[1]).el;
-    this.cashier.style.zIndex = String(COUNTER_Z - 1);
+    const cp = this.makePerson('owner', CASHIER[0], CASHIER[1], true);
+    this.cash = { el: cp.el, bd: cp.bd, head: cp.head, greet: 0, who: null };
+    cp.el.style.zIndex = String(COUNTER_Z - 1);
+    cp.bd.style.transformOrigin = '50% 100%';
     this.todM = div('tod m', this.stage); this.todS = div('tod s', this.stage);
     this.sign = div('namesign', this.stage); this.sign.style.display = 'none';
     this.door = div('doorsign', this.stage);
@@ -130,21 +139,21 @@ export class ShopView {
     }
     if (new URLSearchParams(location.search).get('debug') === 'spots') this.debugOverlay();
 
-    let down: { x: number; y: number; t: number } | null = null;
-    host.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: Date.now() }; });
-    host.addEventListener('pointerup', (e) => {
-      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12 || Date.now() - down.t > 700) { down = null; return; }
-      down = null; this.tap(e.clientX, e.clientY);
-    });
+    this.gestures();
     window.addEventListener('resize', () => this.resize());
     this.resize();
     requestAnimationFrame(() => this.stage.classList.add('anim'));
     requestAnimationFrame((t) => this.loop(t));
   }
 
-  // ---- framing ----
-  private geo = { tx: 0, ty: 0, s: 1 };
+  // ---- framing, pan and zoom ----
+  private geo: Geo = { tx: 0, ty: 0, s: 1 };
+  private cam: Cam = { z: 1, cx: 0, cy: 0 };
+  private view: CamView = { W: 390, H: 844, top: 70, bottom: 774, s: 1, tx0: 0, ty0: 0, artW: ART_W, artH: ART_H };
+  /** Called the first time the player pans or zooms. */
+  onGesture: (() => void) | null = null;
   setInset(px: number) { this.inset = px; this.resize(); }
+  get zoom() { return this.cam.z; }
   private resize() {
     const W = this.host.clientWidth, H = this.host.clientHeight;
     if (!W || !H) return;
@@ -159,22 +168,152 @@ export class ShopView {
     let ty: number;
     if (ART_H * s <= availH) ty = top + (availH - ART_H * s) / 2; // the whole picture fits: centre it, soft edges blend into the backdrop
     else ty = top + (availH - Math.min(whole * s, availH)) / 2 - SHOP_TOP * s;
-    this.geo = { tx, ty, s };
-    this.stage.style.transform = `translate(${tx}px,${ty}px) scale(${s})`;
-    this.stage.style.setProperty('--inv', String((1 / s) * Math.max(0.76, Math.min(1, s / 0.578))));
+    this.fit = s;
+    this.view = { W, H, top, bottom: top + availH, s, tx0: tx, ty0: ty, artW: ART_W, artH: ART_H };
+    this.cam = clampCam(this.cam, this.view);
+    this.apply();
+  }
+  private fit = 1;
+  private apply() {
+    const g = camToGeo(this.cam, this.view);
+    this.geo = g;
+    this.stage.style.transform = `translate(${g.tx}px,${g.ty}px) scale(${g.s})`;
+    this.stage.style.setProperty('--inv', String((1 / g.s) * Math.max(0.76, Math.min(1, this.fit / 0.578))));
+    this.stage.classList.toggle('zoomed', this.cam.z > 1.01);
+    if (this.cam.z > 1.3) this.loadHi();
   }
 
-  private tap(cx: number, cy: number) {
+  // hi-res pictures: loaded the first time the player zooms in past 1.3x (about 900 KB), never on the first load
+  private hi: 'no' | 'loading' | 'yes' = 'no';
+  private loadHi() {
+    if (this.hi !== 'no') return;
+    this.hi = 'loading';
+    const load = (u: string) => new Promise<void>((res) => { const i = new Image(); i.onload = () => res(); i.onerror = () => res(); i.src = u; });
+    void Promise.all([load(emptyHiUrl), load(fullHiUrl)]).then(() => {
+      this.hi = 'yes';
+      this.base.src = emptyHiUrl;
+      for (const e of this.stage.querySelectorAll<HTMLElement>('.piece')) e.style.backgroundImage = `url(${e.dataset.src === 'f' ? fullHiUrl : emptyHiUrl})`;
+    });
+  }
+  /** Back to the fit (used by double tap and tests). */
+  resetView(animate = true) { this.goTo(homeCam(this.view), animate); }
+  setZoom(z: number, fx?: number, fy?: number) { const r = this.host.getBoundingClientRect(); this.goTo(zoomAt(this.cam, this.view, z / this.cam.z, fx ?? this.view.W / 2, (fy ?? (this.view.top + this.view.bottom) / 2)), false); void r; }
+  /** Centre the free window on an art point at zoom z (also used by tests and screenshots). */
+  focusArt(ax: number, ay: number, z: number) { this.goTo({ z, cx: ax, cy: ay }, false); }
+  panPx(dx: number, dy: number) { this.cam = panBy(this.cam, this.view, dx, dy); this.apply(); this.moved(); }
+
+  private tw: { from: Cam; to: Cam; t: number; dur: number } | null = null;
+  private vel = { x: 0, y: 0 };
+  private goTo(to: Cam, animate: boolean) {
+    this.vel = { x: 0, y: 0 };
+    if (!animate) { this.cam = clampCam(to, this.view); this.tw = null; this.apply(); this.moved(); return; }
+    this.tw = { from: { ...this.cam }, to: clampCam(to, this.view), t: 0, dur: 0.3 };
+    this.stage.classList.add('gest');
+  }
+  private movedOnce = false;
+  private moved() { if (!this.movedOnce) { this.movedOnce = true; this.onGesture?.(); } }
+  private stepCam(dt: number) {
+    if (this.tw) {
+      const w = this.tw; w.t += dt; const k = Math.min(1, w.t / w.dur), e = 1 - Math.pow(1 - k, 3);
+      this.cam = clampCam({ z: w.from.z + (w.to.z - w.from.z) * e, cx: w.from.cx + (w.to.cx - w.from.cx) * e, cy: w.from.cy + (w.to.cy - w.from.cy) * e }, this.view);
+      this.apply();
+      if (k >= 1) { this.tw = null; this.endGesture(); }
+    } else if (Math.abs(this.vel.x) > 0.02 || Math.abs(this.vel.y) > 0.02) {
+      this.cam = panBy(this.cam, this.view, this.vel.x * dt * 1000, this.vel.y * dt * 1000);
+      const f = Math.pow(0.9, dt * 60); this.vel.x *= f; this.vel.y *= f;
+      this.apply();
+      if (Math.abs(this.vel.x) <= 0.02 && Math.abs(this.vel.y) <= 0.02) this.endGesture();
+    }
+  }
+  private endTimer = 0;
+  private endGesture() {
+    clearTimeout(this.endTimer);
+    this.endTimer = window.setTimeout(() => this.stage.classList.remove('gest'), 80);
+  }
+
+  /** One finger or the mouse drags, two fingers pinch, the wheel zooms, a double tap on the floor toggles 1x and 2x. */
+  private gestures() {
+    const host = this.host;
+    const ptrs = new Map<number, { x: number; y: number }>();
+    const rel = (e: { clientX: number; clientY: number }) => { const r = host.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    let down: { x: number; y: number; t: number } | null = null;
+    let wasMoved = false, lastD = 0, lastTap: { x: number; y: number; t: number } | null = null, lastT = 0;
+    const mid = () => { const a = [...ptrs.values()]; return { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2, d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) }; };
+    let lastMid = { x: 0, y: 0 };
+    host.addEventListener('pointerdown', (e) => {
+      const p = rel(e);
+      ptrs.set(e.pointerId, p);
+      this.tw = null; this.vel = { x: 0, y: 0 };
+      try { host.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      if (ptrs.size === 1) { down = { ...p, t: Date.now() }; wasMoved = false; lastT = performance.now(); }
+      else if (ptrs.size === 2) { wasMoved = true; const m = mid(); lastD = m.d; lastMid = m; this.stage.classList.add('gest'); }
+    });
+    host.addEventListener('pointermove', (e) => {
+      const prev = ptrs.get(e.pointerId); if (!prev) return;
+      const p = rel(e); ptrs.set(e.pointerId, p);
+      if (ptrs.size === 1 && down) {
+        if (!wasMoved && Math.hypot(p.x - down.x, p.y - down.y) > 10) { wasMoved = true; if (this.cam.z > 1) this.stage.classList.add('gest'); }
+        if (wasMoved && this.cam.z > 1) {
+          const now = performance.now(), dtm = Math.max(1, now - lastT); lastT = now;
+          const dx = p.x - prev.x, dy = p.y - prev.y;
+          this.cam = panBy(this.cam, this.view, dx, dy);
+          this.vel = { x: this.vel.x * 0.6 + (dx / dtm) * 0.4, y: this.vel.y * 0.6 + (dy / dtm) * 0.4 };
+          this.apply(); this.moved();
+        }
+      } else if (ptrs.size === 2) {
+        const m = mid();
+        if (lastD > 0) this.cam = zoomAt(this.cam, this.view, m.d / lastD, m.x, m.y);
+        this.cam = panBy(this.cam, this.view, m.x - lastMid.x, m.y - lastMid.y);
+        lastD = m.d; lastMid = m;
+        this.apply(); this.moved();
+      }
+    });
+    const up = (e: PointerEvent, cancel: boolean) => {
+      if (!ptrs.has(e.pointerId)) return;
+      const p = rel(e);
+      ptrs.delete(e.pointerId);
+      if (ptrs.size === 1) { const r = [...ptrs.values()][0]; down = null; lastD = 0; void r; return; }
+      if (ptrs.size > 1) return;
+      const d = down; down = null;
+      if (!cancel && d && !wasMoved && Date.now() - d.t < 700 && Math.hypot(p.x - d.x, p.y - d.y) <= 12) {
+        if (this.tap(e.clientX, e.clientY)) { lastTap = null; return; }
+        const now = Date.now();
+        if (lastTap && now - lastTap.t < 330 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 36) {
+          lastTap = null;
+          this.goTo(this.cam.z > 1.2 ? homeCam(this.view) : zoomAt(this.cam, this.view, ZOOM_MAX / this.cam.z, p.x, p.y), true);
+          this.moved();
+        } else lastTap = { ...p, t: now };
+        return;
+      }
+      if (wasMoved && this.cam.z > 1) {
+        const fast = Math.hypot(this.vel.x, this.vel.y) > 0.15 && performance.now() - lastT < 80;
+        if (!fast) { this.vel = { x: 0, y: 0 }; this.endGesture(); }
+      } else this.endGesture();
+    };
+    host.addEventListener('pointerup', (e) => up(e, false));
+    host.addEventListener('pointercancel', (e) => up(e, true));
+    host.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const p = rel(e);
+      this.stage.classList.add('gest');
+      this.cam = zoomAt(this.cam, this.view, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0018)), p.x, p.y);
+      this.apply(); this.moved(); this.endGesture();
+    }, { passive: false });
+  }
+
+  /** A tap on the picture. Returns true when it hit a shelf spot. */
+  private tap(cx: number, cy: number): boolean {
     const r = this.host.getBoundingClientRect();
-    const { tx, ty, s } = this.geo;
-    const ax = (cx - r.left - tx) / s, ay = (cy - r.top - ty) / s;
+    const [ax, ay] = toArt(this.geo, cx - r.left, cy - r.top);
+    const s = this.geo.s;
     let best = -1, bd = 1e9;
     for (const [i, sp] of SPOTS.entries()) {
       const inside = sp.quads.some((q) => inQuad(q, ax, ay));
       const d = Math.min(dist([ax, ay], sp.chip), dist([ax, ay], centroid(sp.quads))) * s - (inside ? 22 : 0);
       if (d < bd) { bd = d; best = i; }
     }
-    if (best >= 0 && bd < 40) this.onSpot(best);
+    if (best >= 0 && bd < 40) { this.onSpot(best); return true; }
+    return false;
   }
 
   // ---- state ----
@@ -194,7 +333,7 @@ export class ShopView {
     }
     this.decals(o);
     this.look(o);
-    this.cashier.classList.toggle('gone', !o.open);
+    this.cash.el.classList.toggle('gone', !o.open);
   }
 
   private chipFor(i: number, sv: SpotView, o: ViewOpts, pid: string | null, f: number) {
@@ -265,28 +404,42 @@ export class ShopView {
   }
 
   // ---- people ----
-  private makePerson(sprite: string, x: number, y: number) {
+  private makePerson(sprite: string, x: number, y: number, split = false) {
     const el = div('pp', this.people);
     const [w, h] = SPRITE[sprite];
     const k = PERSON_H / SPRITE.owner[1];
+    const W = w * k, H = h * k;
     const sh = div('sh', el);
-    const img = document.createElement('img');
-    img.src = spriteUrl(sprite); img.alt = ''; img.draggable = false;
-    img.style.cssText = `width:${px(w * k)};height:${px(h * k)};left:${px(-w * k / 2)};top:${px(-h * k)}`;
-    el.appendChild(img);
+    const bd = div('bd', el);
+    bd.style.cssText = `width:${px(W)};height:${px(H)};left:${px(-W / 2)};top:${px(-H)}`;
+    const mk = (parent: HTMLElement, clip?: string) => {
+      const img = document.createElement('img');
+      img.src = spriteUrl(sprite); img.alt = ''; img.draggable = false;
+      if (clip) img.style.clipPath = clip;
+      parent.appendChild(img);
+    };
+    let head: HTMLElement | null = null;
+    if (split) { // the cashier: head and body are separate layers (cut at the neck) so the head can nod
+      mk(bd, 'inset(26% 0 0 0)');
+      head = div('hd', bd);
+      mk(head, 'inset(0 0 71% 0)');
+    } else mk(bd);
     el.style.transform = `translate(${x}px,${y}px)`;
-    void sh;
-    return { el, img };
+    return { el, bd, head, sh };
   }
 
   private spawn(queue = false, at?: { stand: number } | 'pay'): Walker | null {
-    if (this.walkers.length >= 6) return null;
+    if (this.walkers.filter((w) => w.stage !== 'owner').length >= 8) return null;
     const used = new Set(this.walkers.map((w) => w.sprite));
     const free = CUSTOMERS.filter((c) => !used.has(c));
-    const sprite = free[Math.floor(Math.random() * free.length)] ?? CUSTOMERS[0];
-    const w = { sprite, x: STREET_START[0], y: STREET_START[1], route: [] as Node[], stage: 'in', wait: 0, speed: 38 + Math.random() * 14, bob: Math.random() * 6, inside: false, spot: -1, hold: 0, face: 1, moving: false } as Omit<Walker, 'el' | 'img'> as Walker;
-    const { el, img } = this.makePerson(sprite, w.x, w.y);
-    w.el = el; w.img = img;
+    const sprite = free[Math.floor(Math.random() * free.length)] ?? CUSTOMERS[Math.floor(Math.random() * CUSTOMERS.length)];
+    const speed = 34 + Math.random() * 22;
+    const w = {
+      sprite, x: STREET_START[0], y: STREET_START[1], route: [] as Node[], stage: 'in', wait: 0, speed, bob: 0, inside: false, spot: -1, hold: 0, face: 1, moving: false,
+      v: 0, ph: Math.random() * 6.28, ph0: Math.random() * 6.28, fs: 1,
+    } as Omit<Walker, 'el' | 'img' | 'sh'> as Walker;
+    const { el, bd, sh } = this.makePerson(sprite, w.x, w.y);
+    w.el = el; w.img = bd; w.sh = sh;
     this.walkers.push(w);
     if (at === 'pay') { w.inside = true; w.stage = 'pay'; w.x = PAY[0]; w.y = PAY[1]; w.wait = -1; }
     else if (at) { w.inside = true; w.spot = at.stand; w.x = SPOTS[at.stand].stand[0]; w.y = SPOTS[at.stand].stand[1]; w.stage = 'browse'; w.wait = -Math.random() * 2; }
@@ -294,7 +447,7 @@ export class ShopView {
       w.route = [{ p: PAVEMENT }, { p: DOOR_OUT, act: 'enter' }];
       if (queue) { w.stage = 'queue'; w.route.push(...nodes(SPINE.slice(1))); w.spot = -2; } else this.pickShelf(w, true);
     }
-    this.place(w);
+    this.place(w, 0);
     return w;
   }
   private pickShelf(w: Walker, fromDoor = false) {
@@ -322,29 +475,92 @@ export class ShopView {
     const first: Pt[] = atPay ? [[512, 520], [470, 548]] : [];
     w.route = [...nodes(first), ...nodes(spineWalk(k, 0)), { p: DOOR_IN, act: 'leave' }];
   }
-  rush(n: number) { if (!this.live.open) return; for (let i = 0; i < n; i++) { const w = this.spawn(true); if (w) { w.x = STREET_START[0] - i * 46; this.place(w); } } }
+  rush(n: number) { if (!this.live.open) return; for (let i = 0; i < n; i++) { const w = this.spawn(true); if (w) { w.x = STREET_START[0] - i * 46; this.place(w, 0); } } }
   seedCustomers(n: number) {
     const picks = [3, 2, 5, 0, 6, 8];
     for (let i = 0; i < n; i++) { const s = picks[i % picks.length]; if (s < Math.max(1, this.shelvesN)) this.spawn(false, { stand: s }); }
     this.spawn(true, 'pay');
   }
 
+  /**
+   * The owner does a chore: the cashier steps away from the till and walks to the dirt, the bin, the boxes or the door and back.
+   * Only the picture changes; the chore itself already happened in the game.
+   */
+  ownerWalk(kind: 'clean' | 'garbage' | 'unpack' | 'serve') {
+    if (this.walkers.some((w) => w.stage === 'owner')) return;
+    const out: Pt[] = [[480, 394], [440, 408], [428, 446]]; // behind the counter, round its left end
+    let there: Node[];
+    if (kind === 'clean') { const d = DIRT[Math.floor(Math.random() * Math.max(1, Math.min(DIRT.length, this.cache.dirt)))] ?? DIRT[0]; const q: Pt = [d[0] + 20, d[1] + 22]; there = [{ p: q, pause: 0.7 }]; }
+    else if (kind === 'unpack') { const b = BOXES[0]; there = [{ p: [470, 548] }, { p: [b[0] - 8, b[1] + 22], pause: 0.6 }]; }
+    else if (kind === 'garbage') there = [...nodes([SPINE[3], SPINE[2], SPINE[1], SPINE[0]]), { p: DOOR_IN, act: 'leave' }, { p: GARBAGE[1], pause: 0.5 }, { p: DOOR_OUT, act: 'enter' }, ...nodes([SPINE[1], SPINE[2], SPINE[3]])];
+    else there = [{ p: LINE(1), pause: 0.5 }];
+    const home: Node[] = [...rev(out).map((p) => ({ p })), { p: CASHIER, act: 'end' as const }];
+    const pp = this.makePerson('owner', CASHIER[0], CASHIER[1]);
+    const back = kind === 'garbage' ? [] : rev(there.map((n) => n.p)).slice(1).map((p) => ({ p })); // the way back (the door trip is a loop already)
+    const o: Walker = {
+      el: pp.el, img: pp.bd, sh: pp.sh, sprite: 'owner', x: CASHIER[0], y: CASHIER[1], route: [...nodes(out), ...there, ...back, ...home],
+      stage: 'owner', wait: 0, speed: 96, bob: 0, inside: true, spot: -1, hold: 0, face: -1, moving: false, v: 0, ph: 0, ph0: 1, fs: 1,
+    };
+    this.walkers.push(o);
+    this.cash.el.style.display = 'none';
+    this.place(o, 0);
+  }
+
   private placeZ(w: Walker): number {
+    if (w.stage === 'owner' && w.inside && w.x > 436 && w.y < 446) return COUNTER_Z - 1;
     if (!w.inside) return 100_000 + Math.round(w.y * 10);
     let z = FACADE_Z - 5_000 + Math.round(w.y);
     for (const o of OCCLUDERS) if (o.id !== 'facade' && o.id !== 'counter' && o.behind(w.x, w.y)) z = Math.min(z, o.z - 1000 + Math.round(w.y));
     return z;
   }
-  private place(w: Walker) {
+  /** Put a person on the picture with a walking or standing pose: bounce, sway, squash, breathing, a soft shadow under the feet. */
+  private place(w: Walker, dt: number) {
     const sc = Math.max(0.86, Math.min(1.16, 0.92 + (w.y - 420) / 1500));
-    const bob = w.moving ? -Math.abs(Math.sin(w.bob)) * 2.6 : Math.sin(w.bob * 0.35) * 0.6;
+    const k = Math.min(1, w.v / Math.max(20, w.speed));
+    const sn = Math.sin(w.ph), t = this.t + w.ph0;
+    const bob = -Math.abs(sn) * 2.7 * k;
+    const sway = sn * 2.6 * k + (1 - k) * Math.sin(t * 0.55) * 0.7;
+    const br = (1 - k) * Math.sin(t * 1.9);
+    const c2 = Math.cos(2 * w.ph) * k;
+    w.fs += (w.face - w.fs) * Math.min(1, dt * 11); // turning round takes a moment
+    const mv = w.v > 8 ? '1' : '0'; if (w.el.dataset.mv !== mv) w.el.dataset.mv = mv;
     w.el.style.transform = `translate(${px(w.x)},${px(w.y)}) scale(${sc.toFixed(3)})`;
     w.el.style.zIndex = String(this.placeZ(w));
-    w.img.style.transform = `translateY(${px(bob)}) scaleX(${w.face})`;
+    w.img.style.transform = `translateY(${px(bob)}) rotate(${sway.toFixed(2)}deg) scale(${(w.fs * (1 + 0.018 * c2 - 0.006 * br)).toFixed(3)},${(1 - 0.03 * c2 + 0.012 * br).toFixed(3)})`;
+    w.sh.style.transform = `scale(${(1 - 0.12 * Math.abs(sn) * k).toFixed(3)},1)`;
+    w.sh.style.opacity = String((0.92 - 0.25 * Math.abs(sn) * k).toFixed(2));
+  }
+
+  /** The cashier at the till: breathing and idle sway, a greeting when somebody arrives, scanning while they pay. */
+  private animCashier(dt: number) {
+    const c = this.cash;
+    if (c.el.style.display === 'none') return;
+    const t = this.t;
+    const who = this.walkers.find((w) => w.stage === 'pay' && dist([w.x, w.y], PAY) < 14) ?? null;
+    const payer = !!who;
+    if (who && who !== c.who) c.greet = 1.3; // somebody new steps up to the till
+    c.who = who;
+    c.greet = Math.max(0, c.greet - dt);
+    let rot = Math.sin(t * 0.55) * 0.7, hop = 0, headRot = Math.sin(t * 0.43 + 1) * 1.6, headY = 0;
+    const br = Math.sin(t * 1.8);
+    let sy = 1 + 0.012 * br, sx = 1 - 0.005 * br;
+    if (c.greet > 0) {
+      const p = 1 - c.greet / 1.3;
+      hop = -Math.abs(Math.sin(p * Math.PI * 2)) * 5 * Math.min(1, c.greet * 3);
+      rot += Math.sin(p * Math.PI * 4) * 3.6; headRot += -9 * Math.sin(p * Math.PI); headY = -0.9 * Math.sin(p * Math.PI);
+    } else if (payer) {
+      const p = t * 5.4;
+      rot += Math.sin(p) * 1.5; hop = -Math.abs(Math.sin(p)) * 0.7;
+      headRot += Math.sin(p * 0.5) * 2.4; headY = 0.5 + 0.5 * Math.sin(p * 0.5);
+      sy -= 0.01 * Math.abs(Math.sin(p));
+    }
+    c.bd.style.transform = `translateY(${px(hop)}) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(3)},${sy.toFixed(3)})`;
+    if (c.head) c.head.style.transform = `translateY(${px(headY)}) rotate(${headRot.toFixed(2)}deg)`;
   }
 
   private step(dt: number) {
-    if (!this.live.open) { for (const w of this.walkers) if (w.stage !== 'out') this.toExit(w); }
+    this.t += dt;
+    if (!this.live.open) { for (const w of this.walkers) if (w.stage !== 'out' && w.stage !== 'owner') this.toExit(w); }
     else {
       this.spawnIn -= dt;
       if (this.spawnIn <= 0) {
@@ -355,16 +571,15 @@ export class ShopView {
     }
     const line = this.walkers.filter((w) => w.stage === 'queue' || w.stage === 'pay');
     for (const w of [...this.walkers]) {
-      w.bob += dt * 10;
       if (w.hold > 0) {
         w.hold -= dt;
         if (w.hold <= 0) {
           const n = w.route.shift();
           if (n?.act === 'enter') { w.x = DOOR_IN[0]; w.y = DOOR_IN[1]; w.inside = true; }
-          else if (n?.act === 'leave') { w.x = DOOR_OUT[0]; w.y = DOOR_OUT[1]; w.inside = false; w.route = [{ p: PAVEMENT }, { p: STREET_END, act: 'end' }]; }
+          else if (n?.act === 'leave') { w.x = DOOR_OUT[0]; w.y = DOOR_OUT[1]; w.inside = false; if (w.stage !== 'owner') w.route = [{ p: PAVEMENT }, { p: STREET_END, act: 'end' }]; }
           w.img.style.opacity = '1';
         }
-        w.moving = false; this.place(w); continue;
+        w.moving = false; w.v = 0; this.place(w, dt); continue;
       }
       let target: Pt | null = w.route[0]?.p ?? null;
       if (!target && (w.stage === 'queue' || w.stage === 'pay')) {
@@ -374,27 +589,38 @@ export class ShopView {
       }
       const d = target ? dist(target, [w.x, w.y]) : 0;
       if (target && d > 1.5) {
-        const mv = Math.min(d, w.speed * dt);
+        // ease in and out: speed builds up from rest and falls off when the last stop is near
+        const last = w.route.length <= 1;
+        const vt = last ? Math.min(w.speed, Math.sqrt(2 * 120 * d) + 4) : w.speed;
+        w.v += Math.max(-170 * dt, Math.min(110 * dt, vt - w.v));
+        const mv = Math.min(d, Math.max(2, w.v) * dt);
         const dx = target[0] - w.x, dy = target[1] - w.y;
         w.x += (dx / d) * mv; w.y += (dy / d) * mv;
         if (Math.abs(dx) > 0.6) w.face = dx < 0 ? -1 : 1;
+        w.ph += dt * w.v * 0.135;
         w.moving = true;
       } else {
-        w.moving = false;
+        w.moving = false; w.v = Math.max(0, w.v - 220 * dt);
         const n = w.route[0];
         if (n) {
           if (n.act === 'enter' || n.act === 'leave') { w.hold = 0.28; w.img.style.opacity = '0'; }
-          else if (n.act === 'end') { w.el.remove(); this.walkers.splice(this.walkers.indexOf(w), 1); continue; }
+          else if (n.act === 'end') {
+            w.el.remove(); this.walkers.splice(this.walkers.indexOf(w), 1);
+            if (w.stage === 'owner') this.cash.el.style.display = '';
+            continue;
+          }
+          else if (n.pause) { w.wait += dt; if (w.wait >= n.pause) { w.wait = 0; w.route.shift(); } }
           else w.route.shift();
         } else {
           w.wait += dt;
           if (w.stage === 'in') { w.stage = 'browse'; w.wait = 0; }
           else if (w.stage === 'browse' && w.wait > 2.6) { w.wait = 0; this.toQueue(w); }
-          else if (w.stage === 'pay' && w.wait > 1.8) { w.wait = 0; this.toExit(w); }
+          else if (w.stage === 'pay' && w.wait > 3) { w.wait = 0; this.toExit(w); }
         }
       }
-      this.place(w);
+      this.place(w, dt);
     }
+    this.animCashier(dt);
   }
 
   frameCb: ((fps: number) => void) | null = null;
@@ -402,7 +628,7 @@ export class ShopView {
     const dt = Math.min(0.1, (t - this.last) / 1000);
     this.maxFrameMs = Math.max(this.maxFrameMs, t - this.last);
     this.last = t; this.frames++;
-    if (!document.hidden) this.step(dt);
+    if (!document.hidden) { this.step(dt); this.stepCam(dt); }
     requestAnimationFrame((n) => this.loop(n));
   }
 

@@ -113,6 +113,7 @@ export interface GameState {
   energyScale?: 100; // saves from before the 100-point pool have no mark and are multiplied by 10 on load
   coffeeDay?: number; // dayNo of the coffees counted in `coffees`
   coffees?: number;
+  panHint?: boolean; // the look-around hint has been shown
   dayNo: number;
   prices: Record<string, number>;
   shelves: (string | null)[]; // active today

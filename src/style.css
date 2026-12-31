@@ -415,8 +415,10 @@ body { letter-spacing: .1px; }
 .stage .tod.s { mix-blend-mode: screen; opacity: 0; }
 .stage .people, .stage .decals { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .stage .pp { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; transition: opacity .35s; }
-.stage .pp img { position: absolute; transform-origin: 50% 100%; pointer-events: none; -webkit-user-drag: none; transition: opacity .25s; filter: drop-shadow(0 2px 3px rgba(0,0,0,.35)); }
-.stage .pp .sh { position: absolute; left: -22px; top: -6px; width: 44px; height: 12px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(0,0,0,.42), rgba(0,0,0,0) 70%); }
+.stage .pp .bd { position: absolute; transform-origin: 50% 100%; pointer-events: none; transition: opacity .25s; }
+.stage .pp .bd img, .stage .pp .hd img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; -webkit-user-drag: none; }
+.stage .pp .hd { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 27%; }
+.stage .pp .sh { position: absolute; left: -22px; top: -6px; width: 44px; height: 12px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(0,0,0,.6), rgba(0,0,0,0) 70%); }
 .stage .pp.gone { opacity: 0; }
 .stage .dirt { position: absolute; height: 12px; margin: -6px 0 0 -20px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(70,50,30,.5), rgba(70,50,30,0) 72%); pointer-events: none; }
 .stage .bag { position: absolute; width: 20px; height: 22px; margin: -22px 0 0 -10px; border-radius: 48% 48% 40% 40%; background: radial-gradient(circle at 35% 30%, #5b6378, #232838 70%); box-shadow: 0 3px 3px rgba(0,0,0,.45); }
@@ -487,3 +489,10 @@ body { letter-spacing: .1px; }
 }
 @media (max-width: 420px) { #p-cash .big { font-size: 15px; } #hud { left: 3px; right: 3px; } }
 @media (max-width: 420px) { #hud { gap: 3px; } }
+
+/* ===== pan and zoom ===== */
+.stage.gest { transition: none !important; will-change: transform; }
+.stagehost { cursor: grab; } .stagehost:active { cursor: grabbing; }
+.panhint { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 30; pointer-events: none; padding: 9px 16px; border-radius: 999px; font-size: 14px; font-weight: 700; color: #eaf3f7; background: var(--glass-bg, rgba(10,22,38,.78)); border: 1px solid var(--glass-line, rgba(255,255,255,.18)); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); white-space: nowrap; animation: hintin .4s ease both; }
+.panhint.out { opacity: 0; transition: opacity .6s; }
+@keyframes hintin { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }

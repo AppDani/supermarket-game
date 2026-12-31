@@ -212,3 +212,11 @@ Step 1 only: the tiny shop, alone, with 8 products, as a fixed painted picture (
 - Panels open scrolled to the top; `e2e/panels.mjs` checks that the first card of Orders, Stock, Shelves, Money and the picker starts at or below the panel top. (The cut-off first row seen earlier came from the test's own button clicks scrolling the panel.)
 - The Open/Closed sign moved to the right of the door so it never covers a customer at the door.
 - Icons: bananas (bunch of three), pasta (spaghetti bundle), chicken (drumstick), milk (cream carton) versus lactose-free (teal carton with a slashed-drop badge), simpler snacks and orange juice; chip plates are cream so navy outlines stay visible at 20 px.
+
+## Design pass 8: a living shop you can look around
+
+- **Look around.** One finger drags the painted picture, two fingers pinch (1x to 2x), double tap on the floor toggles 1x and 2x, the mouse wheel zooms and a mouse drag pans. At 1x the picture sits at its fit and does not move; zoomed in, it always covers the free area (no empty border). Everything (both pictures, the 18 stock regions, people, markers, Open sign, time-of-day wash) sits in one transformed layer so nothing drifts. Taps are converted through the transform; a drag is never a tap. A one-time hint ("Drag to look around, pinch to zoom") is remembered in the save (`panHint`). Pure maths in `src/scene/camera.ts` (tests in `tests/camera.test.ts`).
+- **Sharper at 2x.** `shop-empty-hi.webp` and `shop-full-hi.webp` (1752 x 2336, from the same source art, about 410 and 480 KB) are only fetched the first time the picture is zoomed past 1.3x.
+- **People move like people.** Walking bounce, side sway, squash and stretch in step with their speed, a soft shadow under the feet, facing the way they walk (smooth turn), their own speed and step phase, ease in and out, breathing while they wait.
+- **The cashier is alive.** She is a sprite (not part of the painted pictures). She breathes and sways, nods her head (head and body are two layers cut at the neck), hops and tilts her head when somebody steps up to the till, and scans while they pay.
+- **You walk around.** When a chore or the queue is done, the owner sprite walks from behind the counter to the dirt, the boxes, the queue or the door and back while the cashier layer is hidden. The chore itself resolves at once in the sim.

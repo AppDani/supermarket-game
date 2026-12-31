@@ -753,12 +753,12 @@ document.addEventListener('click', (ev) => {
       break;
     case 'close': collapsed = true; resetViews(); break;
     case 'open': {
-      { const inp = document.getElementById('shopname') as HTMLInputElement | null; state.shopName = (inp?.value ?? shopDraft ?? '').trim().slice(0, 18) || 'Corner Shop'; shopDraft = null; } const r = openingCrowd(state, t); if (r.ok) { scene.rush(Math.min(6, r.customers ?? 6)); } msg = r.msg; break; }
-    case 'serve': { const r = serveRush(state, t); if (r.ok) scene.rush(Math.min(6, r.customers ?? 4)); msg = r.msg; break; }
+      { const inp = document.getElementById('shopname') as HTMLInputElement | null; state.shopName = (inp?.value ?? shopDraft ?? '').trim().slice(0, 18) || 'Corner Shop'; shopDraft = null; } const r = openingCrowd(state, t); if (r.ok) { scene.rush(Math.min(6, r.customers ?? 6)); setTimeout(panHint, 3500); } msg = r.msg; break; }
+    case 'serve': { const r = serveRush(state, t); if (r.ok) { scene.rush(Math.min(6, r.customers ?? 4)); scene.ownerWalk('serve'); } msg = r.msg; break; }
     case 'coffee': msg = buyCoffee(state, t).msg; break;
-    case 'clean': msg = cleanShop(state, t).msg; break;
-    case 'garbage': msg = takeOutGarbage(state, t).msg; break;
-    case 'unpack': msg = unpackOrder(state, t, Number(a)).msg; break;
+    case 'clean': { const r = cleanShop(state, t); if (r.ok) scene.ownerWalk('clean'); msg = r.msg; break; }
+    case 'garbage': { const r = takeOutGarbage(state, t); if (r.ok) scene.ownerWalk('garbage'); msg = r.msg; break; }
+    case 'unpack': { const r = unpackOrder(state, t, Number(a)); if (r.ok) scene.ownerWalk('unpack'); msg = r.msg; break; }
     case 'ans': msg = answer(state, Number(a), Number(b), t); break;
     case 'dismissReq': msg = dismissRequest(state, a).msg; break;
     case 'price': { const pid = a; setPrice(state, pid, state.prices[pid] + Number(b)); break; }
@@ -849,6 +849,16 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('storage', (ev) => { if (ev.key === REV_KEY && saveAction(myRev, storedRev()) === 'adopt') adoptNewerSave(); });
 window.addEventListener('pagehide', save);
 
+// ---------- look-around hint (once, remembered in the save) ----------
+function panHint() {
+  if (state.panHint || !state.opened) return;
+  const h = document.createElement('div');
+  h.className = 'panhint'; h.textContent = 'Drag to look around, pinch to zoom';
+  $('app').appendChild(h);
+  const done = () => { if (!h.isConnected) return; state.panHint = true; save(); h.classList.add('out'); setTimeout(() => h.remove(), 700); };
+  scene.onGesture = done;
+  setTimeout(done, 7000);
+}
 // ---------- boot ----------
 bindClockPress();
 (function boot() {
@@ -857,6 +867,7 @@ bindClockPress();
   if (!steps && state.report) state.report = null;
   refresh();
   if (isOpenHour(now())) scene.seedCustomers(3);
+  setTimeout(panHint, 1200);
   setInterval(() => {
     if (document.hidden) return; // a background tab neither runs the clock nor saves; it catches up when shown
     const steps = runClock();
