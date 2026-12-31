@@ -117,6 +117,7 @@ export type Customer = (typeof CUSTOMERS)[number];
 /** Sprite size in px (the files were trimmed, so feet are at the bottom edge). */
 export const SPRITE: Record<string, [number, number]> = {
   owner: [152, 415], okafor: [149, 397], haddad: [188, 407], jules: [174, 414], petrov: [178, 416], lena: [162, 414], commuter: [154, 408],
+  tomas: [150, 415], priya: [143, 402], gus: [197, 410], // the employees
 };
 
 export const centroid = (qs: Quad[]): Pt => {

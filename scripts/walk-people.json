@@ -7,6 +7,9 @@
     "jules":    { "loopStart": 47, "loopLen": 34, "xfade": 3 },
     "lena":     { "loopStart": 63, "loopLen": 39, "xfade": 3 },
     "okafor":   { "loopStart": 28, "loopLen": 41, "xfade": 0 },
-    "petrov":   { "loopStart": 57, "loopLen": 44, "xfade": 0 }
+    "petrov":   { "loopStart": 57, "loopLen": 44, "xfade": 0 },
+    "tomas":    { "loopStart": 75, "loopLen": 46, "xfade": 0 },
+    "priya":    { "loopStart": 75, "loopLen": 36, "xfade": 0, "faces": "left" },
+    "gus":      { "loopStart": 80, "loopLen": 37, "xfade": 0, "feet": "dark", "stride": 0.232 }
   }
 }

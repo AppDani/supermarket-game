@@ -85,6 +85,8 @@ const TILL_WAY: Pt[] = [[441, 452], [441, 408], [480, 394]];
 const CORNER_WAY: Pt[] = [[226, 462], [246, 488]];
 /** Next to the cashier, behind the counter: where the owner helps out at a rush when an employee has the till. */
 const HELP: Pt = [474, 395];
+/** Which way somebody looks in their pictures: 1 right, -1 left (Priya). */
+const looks = (sprite: string) => WALKS[sprite]?.face ?? 1;
 const isStaff = (w: { stage: string; sprite: string }) => w.stage === 'staff' || w.sprite === 'tomas' || w.sprite === 'priya' || w.sprite === 'gus';
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const rev = <T,>(a: T[]) => [...a].reverse();
@@ -109,7 +111,7 @@ export class ShopView {
   private spots: SpotView[] = [];
   private people: HTMLElement;
   private walkers: Walker[] = [];
-  /** Who stands at the till: the owner, or Tomás when he works. `c` is the figure drawn there. */
+  /** Who stands at the till: the owner, or Tomás during working hours. `c` is the figure drawn there. */
   private cash!: { el: HTMLElement; bd: HTMLElement; head: HTMLElement | null; greet: number; who: Walker | null };
   private figs: Partial<Record<'owner' | 'tomas', { el: HTMLElement; bd: HTMLElement; head: HTMLElement | null }>> = {};
   private till: 'owner' | 'tomas' | 'nobody' = 'owner';
@@ -499,8 +501,8 @@ export class ShopView {
   }
   /**
    * Brings the picture in line with who works now. Employees come in from the street at opening and walk out at closing (or when they are let go);
-   * when the page opens they are already in the shop. While Tomás has the till the owner stands in the coffee corner; before he is there, and after he
-   * has gone, she is at the till herself.
+   * when the page opens they are already in the shop. While Tomás has the till the owner stands in the coffee corner; outside those hours
+   * she is at the till herself.
    */
   private syncStaff() {
     const first = !this.staffSeen; this.staffSeen = true;
@@ -729,7 +731,7 @@ export class ShopView {
     if (kind === 'clean') { const d = DIRT[Math.floor(Math.random() * Math.max(1, Math.min(DIRT.length, this.cache.dirt)))] ?? DIRT[0]; const q: Pt = [d[0] + 20, d[1] + 22]; there = [...(till ? [] : nodes(q[0] > 350 ? SPINE.slice(1, 3) : [])), { p: q, pause: 0.7 }]; }
     else if (kind === 'unpack') { const b = BOXES[0]; there = [...(till ? [] : nodes(SPINE.slice(1))), { p: [470, 548] }, { p: [b[0] - 8, b[1] + 22], pause: 0.6 }]; }
     else if (kind === 'garbage') there = [...(till ? nodes([SPINE[3], SPINE[2], SPINE[1], SPINE[0]]) : []), { p: DOOR_IN, act: 'leave' }, { p: GARBAGE[1], pause: 0.5 }, { p: DOOR_OUT, act: 'enter' }, ...(till ? nodes([SPINE[1], SPINE[2], SPINE[3]]) : [])];
-    else there = till ? [{ p: LINE(1), pause: 0.5 }] : [...nodes([...SPINE.slice(1), [447, 546], ...TILL_WAY.slice(0, 2)]), { p: HELP, pause: 5 }]; // Tomás has the till: she helps next to him
+    else there = till ? [{ p: LINE(1), pause: 0.5 }] : [...nodes([...SPINE.slice(1), [447, 546], ...TILL_WAY.slice(0, 2)]), { p: HELP, pause: 5 }]; // Tomás has the till: she helps beside it
     const home: Node[] = nodes([...rev(out), till ? CASHIER : CORNER]);
     const back = kind === 'garbage' ? [] : rev(there.map((n) => n.p)).slice(1).map((p) => ({ p })); // the way back (the door trip is a loop already)
     this.ownerSets([...nodes(out), ...there, ...back, ...home]);
@@ -763,11 +765,11 @@ export class ShopView {
     w.el.dataset.wf = String(f);
     if (w.walking) {
       w.wk.style.backgroundPositionX = px(-f * sh.w * kk);
-      w.wk.style.transform = `scale(${w.fs.toFixed(3)},1)`; // the frames face the way the standing picture does
+      w.wk.style.transform = `scale(${(w.fs * looks(w.sprite)).toFixed(3)},1)`; // the frames face the way the standing picture does
       w.sh.style.transform = 'scale(1,1)'; w.sh.style.opacity = '0.85';
     } else { // standing: breathing and a slow sway, as before
       const br = Math.sin(t * 1.9), sway = Math.sin(t * 0.55) * 0.7;
-      w.img.style.transform = `rotate(${sway.toFixed(2)}deg) scale(${(w.fs * (1 - 0.006 * br)).toFixed(3)},${(1 + 0.012 * br).toFixed(3)})`;
+      w.img.style.transform = `rotate(${sway.toFixed(2)}deg) scale(${(w.fs * looks(w.sprite) * (1 - 0.006 * br)).toFixed(3)},${(1 + 0.012 * br).toFixed(3)})`;
       w.sh.style.transform = 'scale(1,1)'; w.sh.style.opacity = '0.92';
     }
     void k;
@@ -819,7 +821,7 @@ export class ShopView {
       w.sh.style.transform = 'scale(1,1)'; w.sh.style.opacity = '0.85';
       return;
     }
-    w.img.style.transform = `translateY(${px(bob)}) rotate(${sway.toFixed(2)}deg) scale(${(w.fs * (1 + 0.018 * c2 - 0.006 * br)).toFixed(3)},${(1 - 0.03 * c2 + 0.012 * br).toFixed(3)})`;
+    w.img.style.transform = `translateY(${px(bob)}) rotate(${sway.toFixed(2)}deg) scale(${(w.fs * looks(w.sprite) * (1 + 0.018 * c2 - 0.006 * br)).toFixed(3)},${(1 - 0.03 * c2 + 0.012 * br).toFixed(3)})`;
     w.sh.style.transform = `scale(${(1 - 0.12 * Math.abs(sn) * k).toFixed(3)},1)`;
     w.sh.style.opacity = String((0.92 - 0.25 * Math.abs(sn) * k).toFixed(2));
   }

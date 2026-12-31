@@ -52,7 +52,7 @@ check('a delivery: Priya goes out for a box and brings it to a shelf', r.fetch !
 check('Gus takes a bag out now and then', r.bag !== null);
 check('at a rush the owner helps next to Tomás, then goes back to the corner', r.help !== null && r.returned);
 check('her chores start and end in the corner', r.chores.every(Boolean), r.chores.join());
-check('Tomás let go: he walks out and the owner takes the till again', r.walksOut === 'out' && r.ownerTill !== null && r.gone && r.figures2.join() === 'false,true,false', JSON.stringify(r));
+check('Tomás let go: walks out and the owner takes the till again', r.walksOut === 'out' && r.ownerTill !== null && r.gone && r.figures2.join() === 'false,true,false', JSON.stringify(r));
 check('at closing everybody walks out and nobody is left standing', r.closing !== null && !r.dark.some(Boolean), JSON.stringify([r.closing, r.dark]));
 check('the next morning Tomás is back at the till', r.again);
 // a page opened in the middle of the day

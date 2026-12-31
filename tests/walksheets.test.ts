@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { CUSTOMERS } from '../src/scene/layout';
 import { WALKS } from '../src/scene/walksheets';
 
+const STAFF = ['tomas', 'priya', 'gus'];
+const EVERYBODY = [...CUSTOMERS, ...STAFF];
+
 // The files come in as data URLs (Vite ?inline) so the test needs no Node types.
 const files = import.meta.glob('../src/art/people/*-walk.webp', { query: '?inline', import: 'default', eager: true }) as Record<string, string>;
 function bytesOf(n: string): Uint8Array | null {
@@ -21,9 +24,9 @@ function webpSize(u: Uint8Array): [number, number] {
   return [le(u, 26, 2) & 0x3fff, le(u, 28, 2) & 0x3fff];
 }
 
-describe('customer walk sheets', () => {
-  it('every customer look has a sheet entry and a webp file of exactly 12 frames', () => {
-    for (const n of CUSTOMERS) {
+describe('walk sheets of customers and employees', () => {
+  it('every customer look and every employee has a sheet entry and a webp file of exactly 12 frames', () => {
+    for (const n of EVERYBODY) {
       const sh = WALKS[n]; expect(sh, n).toBeDefined();
       expect(sh.frames, n).toBe(12);
       const u = bytesOf(n); expect(u, `${n} file`).not.toBeNull();
@@ -32,7 +35,7 @@ describe('customer walk sheets', () => {
     }
   });
   it('the ground anchor lies inside the frame, near its bottom, and the numbers are sane', () => {
-    for (const n of CUSTOMERS) {
+    for (const n of EVERYBODY) {
       const sh = WALKS[n];
       expect(sh.anchorX, n).toBeGreaterThan(sh.w * 0.25); expect(sh.anchorX, n).toBeLessThan(sh.w * 0.75);
       expect(sh.anchorY, n).toBeGreaterThan(sh.h * 0.85); expect(sh.anchorY, n).toBeLessThanOrEqual(sh.h);
@@ -45,7 +48,11 @@ describe('customer walk sheets', () => {
     const others = ['commuter', 'jules', 'lena', 'petrov'].map((n) => WALKS[n].cycleDist);
     for (const n of ['haddad', 'okafor']) expect(WALKS[n].cycleDist).toBeLessThan(Math.min(...others));
   });
-  it('the six sheets together stay under 900 KB', () => {
+  it('the employees: Priya is drawn looking left, everybody else right; each sheet stays under 120 KB', () => {
+    for (const n of EVERYBODY) expect(WALKS[n].face, n).toBe(n === 'priya' ? -1 : undefined);
+    for (const n of STAFF) expect(bytesOf(n)!.length / 1024, n).toBeLessThan(120);
+  });
+  it('the six customer sheets together stay under 900 KB', () => {
     const kb = CUSTOMERS.reduce((s, n) => s + bytesOf(n)!.length, 0) / 1024;
     expect(kb).toBeLessThan(900);
   });
