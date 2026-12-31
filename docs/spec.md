@@ -305,7 +305,7 @@ The first wage is affordable on day 5. Tomás is ahead for good from day 6, Priy
 | Who | Price against normal | Arrives | What to know |
 |---|---|---|---|
 | Marta, Hillside Wholesale | Normal; 4% off from $400, 7% from $800 | Fresh next morning, the rest in 2 days | Never late, never short |
-| Dex, Dockside Discount | 18% less for goods that keep, 5% less for fresh food | Fresh on the second morning, the rest after 4 days | About 1 delivery in 4 comes 10 to 30% short; the missing goods are paid back when it arrives |
+| Dex, Dockside Discount | 18% less for goods that keep, 3% less for fresh food | Fresh on the second morning, the rest after 4 days | About 1 delivery in 4 comes 10 to 30% short; the missing goods are paid back when it arrives |
 | Noor, Greenway Farms | 20% more | Next morning | Fresh and dairy only. Customers accept a price up to 12% higher without minding and buy 8% more of it |
 
 An order goes to one supplier; each has its own basket. Every batch in stock knows its supplier, and the oldest is still sold first. Customers judge the batch that is sold next. A repeat order has a supplier too and pays the full listed price.
@@ -331,14 +331,14 @@ An order goes to one supplier; each has its own basket. Every batch in stock kno
 |---|---|---|
 | Only Marta | $32,022 | $26,400 |
 | Only Marta, asks for 8% | +1.5% | +2.2% |
-| Only Dex | -7.4% | -10.4% |
-| Only Dex, asks for 12% | +5.8% | +1.2% |
+| Only Dex | -9.0% | -12.0% |
+| Only Dex, asks for 12% | +4.2% | -0.2% |
 | Marta for fresh food, Dex for the rest | -1.6% | -3.6% |
 | Noor for fresh food, Dex for the rest, bargains with both | +9.3% | +8.7% |
 | The same, and chooses its prices product by product | +13.3% | +12.6% |
 | The same mix, but asks Noor for 12% every day | +0.3% | +0.2% |
 
-With repeat orders only (no discounts at all), Dex for everything ends 6.5% / 3.4% ahead of Marta, and Noor for fresh food with Dex for the rest 5.8% / 4.9%: without anybody at the counter, cheap wins a little.
+By repeat order alone (no discounts at all), against only Marta: only Dex +4.3% / +1.2%, Noor for fresh food and Marta for the rest +1.8% / +2.7%, Noor for fresh food and Dex for the rest +5.8% / +4.9%. Dex was first planned 18% cheaper for everything; then Dex alone beat every mix (+14 to 16% by repeat order), so fresh food is only 3% cheaper.
 
 Noor sells ten products. A shop with only those ten earns 3.0% less (4 visits) or 0.3% more (2 visits) with her than with Marta, and 12 to 15% more when it bargains with her.
 

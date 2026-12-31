@@ -57,6 +57,11 @@ describe('suppliers and Crane over 40 days', () => {
       expect(mix / base).toBeGreaterThan(1.05); expect(best / base).toBeLessThan(1.15); expect(best).toBeGreaterThan(mix);
       expect(rude).toBeLessThan(mix * 0.96);
     });
+    it(`${name}: by repeat order alone (no discounts) no supplier is best for everything either`, { timeout: 180_000 }, () => {
+      const go = table(`${name}, repeat orders`, st), base = go('only Marta', {});
+      const allDex = go('only Dex', { from: dex }, 'only Marta'), both = go('Noor fresh, Dex the rest', { from: noorAndDex }, 'only Marta'), noor = go('Noor fresh, Marta the rest', { from: (p) => (fresh(p) ? 'greenway' : 'hillside') }, 'only Marta');
+      expect(both).toBeGreaterThan(allDex); expect(noor / base).toBeGreaterThan(0.98); expect(both / base).toBeLessThan(1.1);
+    });
     it(`${name}: matching or undercutting Crane on everything earns less than choosing where to compete`, { timeout: 180_000 }, () => {
       for (const [how, x] of [['by hand', { hand: true }], ['repeat orders', {}]] as const) {
         const go = table(`${name}, ${how}`, { ...st, ...x });
