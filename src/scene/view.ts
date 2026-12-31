@@ -10,7 +10,7 @@ import { WALKS } from './walksheets';
 import { camToGeo, clampCam, homeCam, panBy, toArt, zoomAt, ZOOM_MAX, type Cam, type CamView, type Geo } from './camera';
 import { productIcon } from '../ui/icons';
 import {
-  ART_H, ART_W, COVER_W, COUNTER_OUTLINE, ISLAND_OUTLINE, LONG_SHELF_OUTLINE, behindCounter, CASHIER, COUNTER_Z, INTERIOR_BOTTOM, CUSTOMERS, DOOR_IN, DOOR_OUT, FACADE_Z, OCCLUDERS, PAVEMENT, PAY, PERSON_H, SHOP_BOTTOM, SHOP_TOP,
+  ART_H, ART_W, COVER_W, COUNTER_STOCK_OUTLINE, ISLAND_OUTLINE, LONG_SHELF_OUTLINE, behindCounter, CASHIER, COUNTER_Z, INTERIOR_BOTTOM, CUSTOMERS, DOOR_IN, DOOR_OUT, FACADE_Z, OCCLUDERS, PAVEMENT, PAY, PERSON_H, SHOP_BOTTOM, SHOP_TOP,
   ASK, CORNER, LINE, QUEUE_MAX, standGroup, SPOTS, SPRITE, STREET_END, STREET_START, centroid, lowerHalf, type Pt, type Quad,
 } from './layout';
 
@@ -159,7 +159,7 @@ export class ShopView {
       if (!key) return { parent: this.stage, z0: z };
       let l = layers.get(key);
       if (!l) {
-        const o = key === 'long' ? LONG_SHELF_OUTLINE : key === 'island' ? ISLAND_OUTLINE : COUNTER_OUTLINE;
+        const o = key === 'long' ? LONG_SHELF_OUTLINE : key === 'island' ? ISLAND_OUTLINE : COUNTER_STOCK_OUTLINE;
         l = div('clipl', this.stage);
         l.style.cssText = `left:0;top:0;width:${ART_W}px;height:${ART_H}px;z-index:${z};clip-path:polygon(${o.map((p) => `${px(p[0])} ${px(p[1])}`).join(',')})`;
         layers.set(key, l);
