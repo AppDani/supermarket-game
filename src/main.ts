@@ -546,6 +546,7 @@ function cranePanel(): string {
 // ----- orders -----
 const pctWord = (n: number) => `about ${Math.abs(n)}% ${n < 0 ? 'less' : 'more'} than normal`;
 const oneIn = (risk: number) => (risk <= 0.27 ? '1 delivery in 4' : risk <= 0.36 ? '1 delivery in 3' : '2 deliveries in 5');
+const comes = (risk: number) => (oneIn(risk).startsWith('1 ') ? 'comes' : 'come');
 const TAGS: Record<SupplierId, string> = { hillside: 'On time', dockside: 'Cheap, slow', greenway: 'Better, dearer' };
 function supplierPicker(on: SupplierId, act: string, ids: SupplierId[], tag: (id: SupplierId) => string): string {
   return `<div class="sups" role="tablist" style="grid-template-columns:repeat(${ids.length}, minmax(0, 1fr))">${ids.map((id) => `<button role="tab" class="sup ${id === on ? 'on' : ''}" aria-selected="${id === on}" data-act="${act}:${id}" aria-label="${SUPPLIER_BY_ID[id].person}, ${SUPPLIER_BY_ID[id].name}: ${tag(id)}">${supplierFace(id, 'mini')}<b>${SUPPLIER_BY_ID[id].person}</b><span>${tag(id)}</span></button>`).join('')}</div>`;
@@ -562,7 +563,7 @@ function supplierCard(id: SupplierId): string {
     f === o ? `${COINS}<span>Prices ${pctWord(f)}${x.cats ? ', fresh food and dairy only' : ''}</span>` : `${COINS}<span>Goods that keep ${pctWord(o)}, fresh food ${pctWord(f)}</span>`,
   ];
   if (f === 0 && o === 0) facts.pop(); // (said with the volume discount below)
-  if (shortRisk(id)) facts.push(`${WARN}<span>About <b>${oneIn(shortRisk(id))}</b> comes 10 to 30% short. You get the money back for it, not the goods.</span>`);
+  if (shortRisk(id)) facts.push(`${WARN}<span>About <b>${oneIn(shortRisk(id))}</b> ${comes(shortRisk(id))} 10 to 30% short. You get the money back for it, not the goods.</span>`);
   if (id === 'greenway') facts.push(`${STAR.replace('"ico"', '"ico sm"')}<span>Better food: customers accept a price about 12% higher and buy a little more of it.</span>`);
   return `<div class="card supc"><div class="facts">${facts.map((y) => `<div>${y}</div>`).join('')}</div>${tieLine(id)}</div>`;
 }
@@ -571,7 +572,7 @@ function hagglePanel(): string {
   const x = SUPPLIER_BY_ID[supplier], gross = grossOf(supplier, basketLines()), d = dealToday(state, supplier), list = sizePct(supplier, gross);
   let h = head(`Talk to ${x.person}`, `Your order: ${money(gross)} at list price`, 'hagback');
   const card = (say: string, more: string) => `<div class="qcard"><div class="qtop">${supplierFace(supplier)}<div class="qbody"><div class="qwho"><span class="qic">${PERSON}</span> Supplier<span class="qname"> · ${x.person}</span></div><div class="bubble tail">${say}</div></div></div>${more}</div>`;
-  const risk = (pct: number) => (supplier === 'dockside' && shortRisk(supplier, pct) > shortRisk(supplier) ? `At ${pct}% off, about <b>${oneIn(shortRisk(supplier, pct))}</b> comes short instead of 1 in 4.` : '');
+  const risk = (pct: number) => (supplier === 'dockside' && shortRisk(supplier, pct) > shortRisk(supplier) ? `At ${pct}% off, about <b>${oneIn(shortRisk(supplier, pct))}</b> ${comes(shortRisk(supplier, pct))} short instead of 1 in 4.` : '');
   if (!d) {
     if (askBlock(state, supplier, gross)) { haggle = false; return ordersPanel(); }
     h += card(opener(state, supplier), ASKS.map((a, i) => `<button class="ans a${i}" data-act="ask:${a}" ${a <= list ? 'disabled' : ''}><i class="aico pc">${a}%</i><span>${ASK_WORDS[a]}: ${a}% off<small>${a <= list ? `you already get ${list}% for the size` : `saves ${money((gross * a) / 100)}`}</small></span>${CHEV}</button>`).join(''));
@@ -617,7 +618,7 @@ function standingEditor(pid: string): string {
     <div class="facts"><div>${CLOCK}<span>Placed at 06:00 and paid then: <b>${money(standingCostPerRun(pid, qty, sup))}</b> a run</span></div>
       <div>${CLOCK}<span>First run ${arrivalPhrase(t, from)}. Arrives ${arrivalPhrase(t, arrive)}.</span></div>
       ${lastsUntil(pid, arrive) ? `<div>${HOURGLASS}<span>${lastsUntil(pid, arrive)}</span></div>` : `<div>${LEAF}<span>Long life</span></div>`}
-      ${shortRisk(sup) ? `<div>${WARN}<span>About ${oneIn(shortRisk(sup))} comes 10 to 30% short. You get the money back for it.</span></div>` : ''}
+      ${shortRisk(sup) ? `<div>${WARN}<span>About ${oneIn(shortRisk(sup))} ${comes(shortRisk(sup))} 10 to 30% short. You get the money back for it.</span></div>` : ''}
       <div class="muted">If cash is short on the day, that run is skipped. Changes start at the next run.</div></div>
     <button class="btn primary" data-act="sosave" ${days.length ? '' : 'disabled'}>${exists ? 'Save change' : 'Start repeating'}</button>
     <div class="two">${exists ? `<button class="btn ghost" data-act="socancel:${pid}">Cancel repeat order</button>` : ''}<button class="btn ghost" data-act="soclose">Close</button></div></div>`;
@@ -628,7 +629,7 @@ function standingSection(): string {
   const t = now();
   if (!list.length && !(state.standingLog ?? []).length) return '';
   let perDay = 0;
-  let h = `<h2 class="sec">${REPEAT} Standing orders</h2>`;
+  let h = `<h2 class="sec">${REPEAT} Repeat orders</h2>`;
   for (const o of list) {
     const eff = standingAt(o, nextRunAfter(t));
     const cost = standingCostPerRun(o.pid, eff.qty, eff.supplier);
@@ -640,7 +641,7 @@ function standingSection(): string {
       <div class="sub">${eff.paused ? 'Paused' : nr ? 'Next run ' + arrivalPhrase(t, nr).replace(/ \(.*/, '') : 'No run planned'} · ${money(cost)} a run</div></div></button>
       <button class="btn small tog" data-act="sopause:${o.pid}" aria-pressed="${!eff.paused}">${eff.paused ? 'Resume' : 'Pause'}</button></div>`;
   }
-  if (list.length) h += `<div class="kv"><span>Standing orders cost about</span><b>${money(perDay)} a day</b></div>`;
+  if (list.length) h += `<div class="kv"><span>Repeat orders cost about</span><b>${money(perDay)} a day</b></div>`;
   const skipped = (state.standingLog ?? []).filter((r) => !r.ok && t - r.ts < 3 * DAY_MS).slice(0, 2);
   for (const r of skipped) h += `<div class="req"><span class="rico">${WARN}</span><div class="grow"><b>${PRODUCT_BY_ID[r.pid].name} order skipped</b><div class="rstate">Not enough cash for ${money(r.cost)} · ${dayName(r.ts)} 06:00</div></div></div>`;
   return h;
@@ -693,7 +694,7 @@ function ordersPanel(): string {
   const talk = deal?.open ? `<button class="btn ghost ask" data-act="haggle">${x.person} offers ${deal.pct}%. Take it or leave it</button>`
     : q.gross > 0 && !block ? `<button class="btn ghost ask" data-act="haggle">Ask ${x.person} for a discount</button>`
     : q.gross > 0 && block === 'small' ? `<div class="tnote">From ${money(BARGAIN_MIN, 0)} you can ask ${x.person} for a discount.</div>`
-    : deal && !deal.open && deal.pct > 0 && q.gross > 0 ? `<div class="tnote">${q.deal ? (q.size ? `${q.deal}% from ${x.person} or ${q.size}% for the size: the better one counts.` : `${x.person} gave you ${q.deal}% off this order.${shortRisk(supplier, q.deal) > shortRisk(supplier) ? ` About ${oneIn(shortRisk(supplier, q.deal))} comes short.` : ''}`) : `${x.person}'s ${deal.pct}% needs an order of ${money(deal.min, 0)} or more.`}</div>`
+    : deal && !deal.open && deal.pct > 0 && q.gross > 0 ? `<div class="tnote">${q.deal ? (q.size ? `${q.deal}% from ${x.person} or ${q.size}% for the size: the better one counts.` : `${x.person} gave you ${q.deal}% off this order.${shortRisk(supplier, q.deal) > shortRisk(supplier) ? ` About ${oneIn(shortRisk(supplier, q.deal))} ${comes(shortRisk(supplier, q.deal))} short.` : ''}`) : `${x.person}'s ${deal.pct}% needs an order of ${money(deal.min, 0)} or more.`}</div>`
     : block === 'spent' && q.gross > 0 ? `<div class="tnote">You have talked to ${x.person} today. Try again tomorrow.</div>` : '';
   if (q.gross > 0) h += `<div class="sticky">${talk}<div class="kv"><span>Order total${q.pct ? ` (−${q.pct}% ${q.deal > q.size ? 'bargained' : 'for the size'})` : ''}</span><b>${money(q.total)}</b></div>
     <button class="btn primary" data-act="order">Pay ${money(q.total)} and order</button></div>`;
@@ -760,9 +761,9 @@ function renderPop() {
   const w = Math.min(316, app.width - 20);
   const left = Math.max(10, Math.min(clock.left - app.left, app.width - w - 10));
   const top = clock.bottom - app.top + 10;
+  const opens = !el.firstElementChild; // (its entrance too plays only when it opens, not on every step)
   const caret = Math.max(18, Math.min(w - 30, clock.left - app.left + 30 - left));
   el.innerHTML = `<div class="popback" data-act="skipClose"></div>
-  const opens = !el.firstElementChild; // (its entrance too plays only when it opens, not on every step)
     <div class="popover ${opens ? 'enter' : ''}" role="dialog" aria-label="Skip ahead" style="left:${left}px;top:${top}px;width:${w}px;--caret:${caret}px">
       <div class="ph"><b>Skip ahead</b><button class="btn x" data-act="skipClose" aria-label="Close skip ahead">${X_ICON}</button></div>
       <div class="quick"><button class="btn" data-act="skip:1">+1 hour</button><button class="btn" data-act="skip:24">+1 day</button><button class="btn" data-act="skip:168">+1 week</button></div>

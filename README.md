@@ -27,7 +27,7 @@ The shop then works out everything that happened, hour by hour, and shows the "W
 ### What is in the game now
 
 - Shelves: tap a spot, pick a product (filter chips Fresh, Dairy, Pantry, Home). Buy more spots (up to 18) with "+ Shelf spot"; they work from 07:00 the next morning.
-- Orders: product cards with profit, stock, shelf life, delivery day and "Will last until"; "Repeat daily" sets up a standing order (06:00, chosen days, skipped when cash is short).
+- Orders: product cards with profit, stock, shelf life, delivery day and "Will last until"; "Repeat daily" sets up a repeat order (06:00, chosen days, skipped when cash is short).
 - Stock (back room): batches by expiry date, soonest first. The oldest is sold first.
 - Customer requests: each one shows where it stands and clears itself after a full day on the shelf.
 - Staff (Shop tab): hire Tomás (cashier), Priya (stock clerk) and Gus (cleaner). Wages go with the weekly bills; what they do also happens while you are away. Rules and balance: `docs/spec.md`, section 15.

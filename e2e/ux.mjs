@@ -133,7 +133,7 @@ await shot('20-back-room-expiry');
 await click('#tabs button[aria-label="Shop"]');
 await shot('21-main-expiry-hint');
 
-// jump to a chosen time (today 22:00), then a standing order that is skipped for lack of cash
+// jump to a chosen time (today 22:00), then a repeat order that is skipped for lack of cash
 await hold();
 await click('[data-act="jd:-1"]');
 for (let i = 0; i < 5; i++) await click('[data-act="jh:1"]');
