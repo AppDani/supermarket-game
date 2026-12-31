@@ -9,7 +9,7 @@ import { frameAt, OWNER_WALK, phaseStep, speedForCycle } from './walkcycle';
 import { camToGeo, clampCam, homeCam, panBy, toArt, zoomAt, ZOOM_MAX, type Cam, type CamView, type Geo } from './camera';
 import { productIcon } from '../ui/icons';
 import {
-  ART_H, ART_W, COVER_W, CASHIER, COUNTER_Z, INTERIOR_BOTTOM, CUSTOMERS, DOOR_IN, DOOR_OUT, FACADE_Z, OCCLUDERS, PAVEMENT, PAY, PERSON_H, SHOP_BOTTOM, SHOP_TOP,
+  ART_H, ART_W, COVER_W, COUNTER_OUTLINE, ISLAND_OUTLINE, LONG_SHELF_OUTLINE, behindCounter, CASHIER, COUNTER_Z, INTERIOR_BOTTOM, CUSTOMERS, DOOR_IN, DOOR_OUT, FACADE_Z, OCCLUDERS, PAVEMENT, PAY, PERSON_H, SHOP_BOTTOM, SHOP_TOP,
   SPOTS, SPRITE, STREET_END, STREET_START, centroid, lowerHalf, type Pt, type Quad,
 } from './layout';
 
@@ -118,10 +118,27 @@ export class ShopView {
     // things people can walk behind: a copy of the empty picture in their own layer
     for (const o of OCCLUDERS) piece(this.stage, emptyUrl, o.poly, o.z);
     // stock layers
+    // (the stock of the long shelf, island and counter is clipped to the painted silhouette too, so a stock rectangle never paints floor over a person)
+    const layers = new Map<string, HTMLElement>();
+    const layerFor = (name: string, z: number): { parent: HTMLElement; z0: number } => {
+      const key = name.startsWith('Long shelf') ? 'long' : name.startsWith('Island') ? 'island' : name.startsWith('Counter') ? 'counter' : '';
+      if (!key) return { parent: this.stage, z0: z };
+      let l = layers.get(key);
+      if (!l) {
+        const o = key === 'long' ? LONG_SHELF_OUTLINE : key === 'island' ? ISLAND_OUTLINE : COUNTER_OUTLINE;
+        l = div('clipl', this.stage);
+        l.style.cssText = `left:0;top:0;width:${ART_W}px;height:${ART_H}px;z-index:${z};clip-path:polygon(${o.map((p) => `${px(p[0])} ${px(p[1])}`).join(',')})`;
+        layers.set(key, l);
+      }
+      return { parent: l, z0: 0 };
+    };
     for (const [i, s] of SPOTS.entries()) {
       const z = spotZ(s.name);
-      const half = s.quads.map((q) => piece(this.stage, fullUrl, lowerHalf(q, 0.45), z));
-      const full = s.quads.map((q) => piece(this.stage, fullUrl, [...q], z + 1));
+      const L = layerFor(s.name, z);
+      const under = L.parent === this.stage ? [] : [ // the same stock once more, whole, under everybody: whatever hangs on the wall above the counter stays behind people
+        ...s.quads.map((q) => piece(this.stage, fullUrl, lowerHalf(q, 0.45), 5)), ...s.quads.map((q) => piece(this.stage, fullUrl, [...q], 6))];
+      const half = [...s.quads.map((q) => piece(L.parent, fullUrl, lowerHalf(q, 0.45), L.z0)), ...under.slice(0, s.quads.length)];
+      const full = [...s.quads.map((q) => piece(L.parent, fullUrl, [...q], L.z0 + 1)), ...under.slice(s.quads.length)];
       for (const e of [...half, ...full]) e.classList.add('stock');
       this.spots.push({ half, full, chip: document.createElement('div'), level: 0, sig: '' });
       void i;
@@ -499,7 +516,7 @@ export class ShopView {
    */
   ownerWalk(kind: 'clean' | 'garbage' | 'unpack' | 'serve') {
     if (this.walkers.some((w) => w.stage === 'owner')) return;
-    const out: Pt[] = [[480, 394], [440, 408], [428, 446]]; // behind the counter, round its left end
+    const out: Pt[] = [[480, 394], [441, 408], [441, 452]]; // behind the counter, round its left end
     let there: Node[];
     if (kind === 'clean') { const d = DIRT[Math.floor(Math.random() * Math.max(1, Math.min(DIRT.length, this.cache.dirt)))] ?? DIRT[0]; const q: Pt = [d[0] + 20, d[1] + 22]; there = [{ p: q, pause: 0.7 }]; }
     else if (kind === 'unpack') { const b = BOXES[0]; there = [{ p: [470, 548] }, { p: [b[0] - 8, b[1] + 22], pause: 0.6 }]; }
@@ -519,7 +536,7 @@ export class ShopView {
   }
 
   private placeZ(w: Walker): number {
-    if (w.stage === 'owner' && w.inside && w.x > 436 && w.y < 446) return COUNTER_Z - 1;
+    if (w.stage === 'owner' && w.inside && behindCounter(w.x, w.y)) return COUNTER_Z - 1;
     if (!w.inside) return 100_000 + Math.round(w.y * 10);
     let z = FACADE_Z - 5_000 + Math.round(w.y);
     for (const o of OCCLUDERS) if (o.id !== 'facade' && o.id !== 'counter' && o.behind(w.x, w.y)) z = Math.min(z, o.z - 1000 + Math.round(w.y));

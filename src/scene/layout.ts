@@ -66,15 +66,25 @@ export const SPOTS: Spot[] = [
 
 /** Things that can stand in front of a person: when the person's feet are "behind" them they are drawn over the person. */
 export interface Occluder { id: string; poly: Pt[]; z: number; behind: (x: number, y: number) => boolean }
-const inRange = (x: number, a: number, b: number) => x > a - 14 && x < b + 14;
 const dBase = (x: number) => 454 - 0.345 * (x - 254);
 const eBase = (x: number) => 520 - 0.12 * (x - 338);
+/**
+ * The outlines below follow the painted objects pixel for pixel (traced on the 1752 x 2336 sources at 5 to 6 px per art unit,
+ * checked in both the empty and the full picture): a person is covered only by pixels of the object that really stands in
+ * front of them. They used to be generous quads that also held floor, wall and the neighbouring cabinet, which painted
+ * floor over people's legs. Do not widen them.
+ */
+export const LONG_SHELF_OUTLINE: Pt[] = [[255, 360], [262, 357], [320, 333], [336, 328], [398, 310], [412, 313], [416, 332], [418, 356], [418, 378], [418, 398], [416, 401], [270, 461], [246, 440], [245, 434], [248, 416], [249, 398], [249, 376], [254, 362]];
+export const ISLAND_OUTLINE: Pt[] = [[345, 446], [354, 427], [393, 407], [413, 410], [428, 413], [431, 432], [432, 458], [431, 472], [435, 495], [433, 507], [387, 536], [366, 526], [339, 507], [338, 501], [342, 477], [344, 466]];
+export const COUNTER_OUTLINE: Pt[] = [[439, 383], [467, 376], [494, 377], [529, 382], [545, 384], [585, 395], [611, 402], [623, 410], [634, 417], [634, 456], [623, 464], [605, 474], [577, 494], [572, 494], [452, 442], [451, 403], [450, 395]];
 export const OCCLUDERS: Occluder[] = [
   { id: 'facade', z: 50_000, poly: [[24, 382], [90, 420], [410, 566], [430, 566], [430, 760], [24, 760]], behind: () => false }, // set per person (inside / outside)
-  { id: 'long', z: 40_000, poly: [...UD], behind: (x, y) => inRange(x, 254, 419) && y < dBase(x) },
-  { id: 'island', z: 41_000, poly: [...UE], behind: (x, y) => inRange(x, 338, 438) && y < eBase(x) },
-  { id: 'counter', z: 42_000, poly: [[438, 383], [500, 368], [545, 385], [612, 402], [634, 418], [634, 456], [608, 472], [572, 494], [560, 490], [452, 442], [450, 395]], behind: () => false },
+  { id: 'long', z: 40_000, poly: LONG_SHELF_OUTLINE, behind: (x, y) => x > 248 && x < 425 && y < dBase(x) },
+  { id: 'island', z: 41_000, poly: ISLAND_OUTLINE, behind: (x, y) => x > 332 && x < 440 && y < eBase(x) },
+  { id: 'counter', z: 42_000, poly: COUNTER_OUTLINE, behind: () => false },
 ];
+/** True when feet at (x, y) are behind the counter (on its back side, where the cashier stands). */
+export const behindCounter = (x: number, y: number) => x > 438 && y < (x < 452 ? 446 : 442 + (x - 452) * 0.433);
 export const FACADE_Z = 50_000;
 export const COUNTER_Z = 42_000;
 
