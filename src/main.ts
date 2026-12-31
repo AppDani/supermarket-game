@@ -2,16 +2,18 @@ import './style.css';
 import { adoptPlan, nextRev, saveAction } from './sim/savesync';
 import { ShopView } from './scene/view';
 import {
-  CATEGORIES, CHORE_COST, CLOSE_HOUR, COFFEE_ENERGY, COFFEE_PRICE, ENERGY_EXTRA_MAX, ENERGY_MAX, RUSH_COST, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, STAFF, STAFF_BY_ID, SUPPLIER_BY_ID, dayWage,
+  CATEGORIES, CHORE_COST, CLOSE_HOUR, COFFEE_ENERGY, COFFEE_PRICE, ENERGY_EXTRA_MAX, ENERGY_MAX, RUSH_COST, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, STAFF, STAFF_BY_ID, SUPPLIERS, SUPPLIER_BY_ID, ASKS, BARGAIN_MIN, HOME_SUPPLIER, dayWage,
 } from './sim/data';
 import {
-  advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, liveStanding, standingDraft, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, repLine, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame,
+  advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, liveStanding, standingDraft, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, repLine, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame, demand, onOffer,
   nextBills, okStock, openingCrowd, orderQuote, overdraftDaysLeft, placeOrder, regenEnergy, rushSize, serveRush, buyCoffee, coffeesLeft, minutesUntilEnergy,
   setPlanSlot, setPrice, stockValue, takeOutGarbage, unpackOrder,
 } from './sim/engine';
 import { answer, describe } from './sim/questions';
 import { answerAsk, describeAsk, doneLine, hire, hireBlock, lastDay, letGo, member, moodWhy, moodWord, onShift, owedTo, paceWord, salesToCover, wagesPerDay } from './sim/staff';
-import type { GameState, Presence, Report, StaffId, StaffMember, SupplierId } from './sim/types';
+import { arrivesAt, askBlock, ASK_WORDS, bargain, dealToday, grossOf, listPrice, opener, sells, settle, shortRisk, sizePct, supplierOf, tie, tieWhy, tieWord } from './sim/suppliers';
+import { compare, craneRemark, type Stand } from './sim/rival';
+import type { GameState, Order, Presence, Report, StaffId, StaffMember, SupplierId } from './sim/types';
 import ownerImg from './assets/owner.jpg';
 import { dayLong, dayName, hhmm, money, stamp } from './ui/format';
 import { productIcon } from './ui/icons';
@@ -30,7 +32,13 @@ const storedRev = () => { try { return Number(localStorage.getItem(REV_KEY)) || 
 let state: GameState = load();
 let tab: Tab = 'shop';
 let collapsed = false;
-let draft: Record<string, number> = {};
+let supplier: SupplierId = HOME_SUPPLIER; // whose price list the Orders tab shows
+let baskets: Partial<Record<SupplierId, Record<string, number>>> = {}; // an order goes to one supplier, so each has a basket
+const basket = (id: SupplierId = supplier) => (baskets[id] ??= {});
+const basketLines = (id: SupplierId = supplier) => PRODUCTS.filter((p) => sells(id, p.id)).map((p) => ({ pid: p.id, qty: basket(id)[p.id] ?? 0 }));
+let haggle = false; // the bargaining card is open
+let craneOpen = false; // the "Crane's Market today" list inside the Shelves tab
+let fromCrane = false; // a price editor opened from that list goes back to it
 let toastTimer = 0;
 let toastUntil = 0;
 let lastTick = Date.now();
@@ -69,6 +77,13 @@ function load(): GameState {
   } catch { /* fall through */ }
   return fresh();
 }
+/** A deal struck today and not used yet brings its order back after a reload, so the try is not lost with the basket. */
+function restoreBaskets() {
+  for (const x of SUPPLIERS) {
+    const d = dealToday(state, x.id);
+    if (d && (d.open || d.pct > 0) && !basketLines(x.id).some((l) => l.qty > 0)) { baskets[x.id] = { ...d.basket }; supplier = x.id; }
+  }
+}
 function fresh(): GameState { myRev = storedRev(); return newGame((Math.random() * 2 ** 31) | 0, Date.now()); }
 // A tab that is not the newest must never overwrite a newer save: it loads that one instead.
 let savedJson = ''; // what this tab last wrote or loaded: an unchanged state is never written again
@@ -90,6 +105,7 @@ function adoptNewerSave() {
   const existed = soEdit !== null && (state.standing ?? []).some((o) => o.pid === soEdit);
   state = load();
   try { savedJson = JSON.stringify(state); } catch { /* ignore */ }
+  restoreBaskets();
   const plan = adoptPlan({ soEdit, soExisted: existed, hasShopDraft: shopDraft !== null, shopWasOpen: wasOpen }, state);
   if (plan.resetEditor) { soEdit = null; soDraft = null; }
   if (plan.resetShopDraft) shopDraft = null;
@@ -145,9 +161,11 @@ const portrait = (who: string) => {
 };
 /** The look (sprite name) of the customer whose question is on the card: the same face as the portrait. */
 const askerLook = () => { const v = describe(state, state.questions[0]); portrait(v.who); return FACE_OF[v.who] ?? null; };
-/** An employee's face. Until a painted portrait exists: a neutral stand-in with the first letter of the name, never somebody else's face. */
-const staffFace = (id: StaffId, cls = '') => {
-  const name = STAFF_BY_ID[id].name, url = faceUrl(id);
+/** The face of somebody you work with. Until a painted portrait exists: a neutral stand-in with the first letter of the name, never somebody else's face. */
+const staffFace = (id: StaffId, cls = '') => face(id, STAFF_BY_ID[id].name, cls);
+const supplierFace = (id: SupplierId, cls = '') => face(SUPPLIER_BY_ID[id].person.toLowerCase(), SUPPLIER_BY_ID[id].person, cls);
+const face = (file: string, name: string, cls = '') => {
+  const url = faceUrl(file);
   return url ? `<img class="portrait ${cls}" alt="${name}" src="${url}">` : `<div class="portrait sil ${cls}" role="img" aria-label="${name}"><b>${name[0]}</b><svg viewBox="0 0 64 64" fill="#8fa4bd"><circle cx="32" cy="24" r="12"/><path d="M8 64c0-16 10-24 24-24s24 8 24 24z"/></svg></div>`;
 };
 const ownerPortrait = `<img class="portrait small" alt="You, the owner" src="${ownerImg}">`;
@@ -206,6 +224,7 @@ const BULB = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentCo
 const TREND = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-9M15 6h6v6"/></svg>`;
 const BAG = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0"/></svg>`;
 const BOX = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8l8-4 8 4-8 4zM4 8v8l8 4 8-4V8M12 12v8"/></svg>`;
+const COINS = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M14.500 9c-.5-.9-1.400-1.300-2.500-1.300-1.400 0-2.500.7-2.500 2s1.100 1.800 2.500 2.200 2.600.9 2.600 2.200-1.200 2.100-2.600 2.100c-1.200 0-2.200-.5-2.700-1.500M12 6v1.700M12 16.300V18"/></svg>`;
 const STAR = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.400l6.100-.8z"/></svg>`;
 const CHECK = `<svg class="ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg>`;
 const PLUS = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`;
@@ -220,7 +239,7 @@ function renderPanel() {
   p.classList.toggle('collapsed', collapsed);
   p.classList.toggle('tall', tab === 'shelves' || tab === 'orders' || tab === 'stock' || (tab === 'shop' && staffOpen));
   if (collapsed) { scene.setInset(70); shownTab = null; return; }
-  const view = tab + (tab === 'shelves' && selSlot !== null ? ':pick' : tab === 'shop' && staffOpen ? ':staff' : '');
+  const view = tab + (tab === 'shelves' && selSlot !== null ? ':pick' : tab === 'shop' && staffOpen ? ':staff' : tab === 'shelves' && craneOpen ? ':crane' : tab === 'orders' && soEdit ? ':repeat' : tab === 'orders' && haggle ? ':haggle' : '');
   const fresh = shownTab !== view;
   const keepScroll = fresh ? 0 : p.scrollTop;
   const typing = document.activeElement?.id === 'shopname' ? (document.activeElement as HTMLInputElement) : null;
@@ -233,8 +252,9 @@ function renderPanel() {
 }
 
 const head = (title: string, sub = '', back = '') => `<div class="phead">${back ? `<button class="btn x" data-act="${back}" aria-label="Back">${BACK_ICON}</button>` : ''}<div class="grow"><h2>${title}</h2>${sub ? `<div class="muted">${sub}</div>` : ''}</div><button class="btn x" data-act="close" aria-label="Close ${title} and go back to the shop">${X_ICON}</button></div>`;
-const profitEach = (pid: string) => {
-  const v = round2(state.prices[pid] - PRODUCT_BY_ID[pid].cost);
+/** What you earn on one, at the list price of the supplier it comes from (without a choice: whose goods are sold next). */
+const profitEach = (pid: string, cost = listPrice(onOffer(state, pid), pid)) => {
+  const v = round2(state.prices[pid] - cost);
   return `<span class="chip2 ${v < 0 ? 'lossc' : 'gain'}">${v < 0 ? '−' : '+'}${money(Math.abs(v))} profit each</span>`;
 };
 function stockBar(pid: string): string {
@@ -391,7 +411,7 @@ function shopPanel(): string {
   if (boxed.length) {
     for (const id of boxed) {
       const names = state.lots.filter((l) => l.orderId === id && l.boxed).map((l) => PRODUCT_BY_ID[l.pid].name).join(', ');
-      h += choreRow(`Unpack delivery #${id}`, `${names}. ${works('priya') ? (open ? 'Priya is on it.' : 'Priya unpacks it in the morning.') : 'It cannot be sold until unpacked.'}`, true, `unpack:${id}`, 'Unpack');
+      h += choreRow(`Unpack delivery #${id}`, `${names}. ${missing(state.orders.find((o) => o.id === id) ?? {}).replace(/.$/, '$&. ')}${works('priya') ? (open ? 'Priya is on it.' : 'Priya unpacks it in the morning.') : 'It cannot be sold until unpacked.'}`, true, `unpack:${id}`, 'Unpack');
     }
   } else h += `<div class="row"><div class="grow"><b>Deliveries</b><div class="sub">Nothing waiting in boxes.${works('priya') ? ' Priya unpacks what arrives.' : ''}</div></div></div>`;
   h += requestsBlock();
@@ -416,8 +436,8 @@ function coffeeRow(): string {
 }
 
 // ----- chips -----
-function catChips(active: string, act: string, counts: Record<string, number> = {}): string {
-  const all = [{ id: 'all', name: 'All' }, ...CATEGORIES];
+function catChips(active: string, act: string, counts: Record<string, number> = {}, cats = CATEGORIES): string {
+  const all = [{ id: 'all', name: 'All' }, ...cats];
   return `<div class="chips2" role="tablist">${all.map((c) => `<button role="tab" aria-selected="${active === c.id}" class="cc ${active === c.id ? 'on' : ''}" data-act="${act}:${c.id}">${c.name}${counts[c.id] ? `<span class="n">${counts[c.id]}</span>` : ''}</button>`).join('')}</div>`;
 }
 
@@ -443,7 +463,7 @@ function addSpotTile(): string {
 }
 
 function shelvesPanel(): string {
-  return selSlot !== null ? pickPanel(selSlot) : spotsPanel();
+  return selSlot !== null ? pickPanel(selSlot) : craneOpen ? cranePanel() : spotsPanel();
 }
 
 function spotsPanel(): string {
@@ -452,6 +472,7 @@ function spotsPanel(): string {
   const changed = state.plan.some((x, i) => x !== state.shelves[i]);
   let h = head('Your shelves', changed ? 'Changes start at 07:00. Prices change at once.' : 'This is what sells from 07:00 tomorrow.');
   h += `<div class="helpline" aria-live="polite">${empties ? `${empties} empty spot${empties === 1 ? '' : 's'}. Tap a spot to choose what goes there.` : 'All spots are full. Tap a spot to change it.'}</div>`;
+  h += craneRow();
   h += `<div class="spots">${Array.from({ length: n }, (_, i) => spotTile(i)).join('')}${addSpotTile()}</div>`;
   // The confirm floats over the bottom bar (no layout change), so the tiles never move under a finger.
   const cost = nextSpotCost(state);
@@ -475,8 +496,9 @@ function pickPanel(slot: number): string {
   let h = head(`Shelf ${slot + 1}`, cur ? `${PRODUCT_BY_ID[cur].name} goes here. Pick another to swap.` : 'Empty. Pick a product to put here.', 'spotback');
   if (cur) {
     const p = PRODUCT_BY_ID[cur];
-    h += `<div class="card detail"><div class="dtop">${productIcon(cur, 'big')}<div class="grow"><b>${p.name}</b><div class="sub">You pay ${money(p.cost)} each</div>${profitEach(cur)}</div></div>
+    h += `<div class="card detail"><div class="dtop">${productIcon(cur, 'big')}<div class="grow"><b>${p.name}</b><div class="sub">You pay ${money(listPrice(onOffer(state, cur), cur))} each${onOffer(state, cur) === HOME_SUPPLIER ? '' : ` at ${SUPPLIER_BY_ID[onOffer(state, cur)].name}`}</div>${profitEach(cur)}</div></div>
       <div class="priceRow"><span>You sell at</span><div class="step"><button class="btn small" data-act="price:${cur}:-0.1" aria-label="Lower price by 10 cents">−</button><span class="v">${money(state.prices[cur])}</span><button class="btn small" data-act="price:${cur}:0.1" aria-label="Raise price by 10 cents">+</button></div></div>
+      ${craneLine(cur)}
       <button class="btn ghost" data-act="clearSlot:${slot}">Take it off shelf ${slot + 1}</button></div>`;
   }
   for (const p of PRODUCTS) if (state.plan.includes(p.id)) counts[p.cat] = (counts[p.cat] ?? 0) + 1;
@@ -485,28 +507,109 @@ function pickPanel(slot: number): string {
   return h;
 }
 
+// ----- Crane's Market, the shop across the street: his price beside each price editor, and one list -----
+const craneFace = (cls = '') => face('crane', 'Vic Crane', cls);
+const standWord = (c: { diff: number; stand: Stand }) => (c.stand === 'same' ? 'About the same' : `${money(Math.abs(c.diff))} ${c.stand}`);
+const standChip = (pid: string) => { const c = compare(state, pid); return `<span class="chip2 ${c.stand === 'dearer' ? 'over' : c.stand === 'cheaper' ? 'under' : ''}">${c.stand === 'same' ? '=' : c.stand === 'dearer' ? '▲' : '▼'} ${standWord(c)}</span>`; };
+/** Beside the price editor: his price, the difference, and about what it does. */
+function craneLine(pid: string): string {
+  const c = compare(state, pid), d = demand(state, pid), part = Math.round((d.toCrane / Math.max(1e-9, d.want + d.toCrane)) * 100);
+  const quality = onOffer(state, pid) === 'greenway' && c.stand === 'dearer' && part < 1;
+  const say = part >= 1 ? `About ${part}% of these sales go to him.` : quality ? 'Better food: customers accept it.' : c.stand === 'cheaper' ? 'You win a few customers from him.' : 'Nobody crosses the street for that.';
+  return `<div class="cline">${craneFace('mini')}<div class="grow"><div class="ct1">Crane's Market: <b>${money(c.crane)}</b></div><div class="ct2">${c.stand === 'same' ? 'About the same as yours.' : `You are ${standWord(c)}.`} ${say}</div></div></div>`;
+}
+const sellingNow = () => PRODUCTS.map((p) => p.id).filter((id) => state.shelves.includes(id) || state.plan.includes(id));
+/** The way in, on top of the shelves: that is where the prices are set. */
+function craneRow(): string {
+  const mine = sellingNow().map((id) => compare(state, id).stand), n = (x: Stand) => mine.filter((y) => y === x).length;
+  return `<button class="cranerow" data-act="crane">${craneFace('mini')}<div class="grow"><b>Crane's Market today</b><div class="sub">${mine.length ? `You are dearer on ${n('dearer')}, cheaper on ${n('cheaper')} of ${mine.length}` : 'See what he charges'}</div></div>${CHEV}</button>`;
+}
+function cranePanel(): string {
+  const rank: Record<Stand, number> = { dearer: 0, same: 1, cheaper: 2 }, mine = sellingNow().map((id) => ({ id, c: compare(state, id) })).sort((a, b) => rank[a.c.stand] - rank[b.c.stand] || b.c.pct - a.c.pct);
+  const rest = PRODUCTS.filter((p) => !mine.some((m) => m.id === p.id));
+  let h = head(`Crane's Market today`, 'The bigger shop across the street', 'craneback');
+  h += `<div class="qcard"><div class="qtop">${craneFace()}<div class="qbody"><div class="qwho"><span class="qic">${PERSON}</span> Vic Crane<span class="qname"> · owner</span></div><div class="bubble tail">${craneRemark(state)}</div></div></div></div>`;
+  h += `<div class="helpline">Clearly dearer than he is: some of your customers buy it there. A clean shop and a good reputation keep most of them. He changes some prices every few days.</div>`;
+  if (mine.length) h += `<h2 class="sec">On your shelves</h2>` + mine.map(({ id, c }) => `<button class="crow" data-act="crprice:${id}" aria-label="${PRODUCT_BY_ID[id].name}: you ${money(state.prices[id])}, Crane ${money(c.crane)}. ${standWord(c)}. Tap to change your price.">${productIcon(id)}<div class="grow"><b>${PRODUCT_BY_ID[id].name}</b><div class="sub"><span class="nw">You ${money(state.prices[id])}</span><span class="nw">Crane ${money(c.crane)}</span></div></div>${standChip(id)}${CHEV}</button>`).join('');
+  if (rest.length) h += `<h2 class="sec">Only at his shop</h2><div class="card crest">${rest.map((p) => `<div class="kv"><span>${p.name}</span><b>${money(compare(state, p.id).crane)}</b></div>`).join('')}</div>`;
+  return h;
+}
+
 // ----- orders -----
+const pctWord = (n: number) => (n === 0 ? 'the normal price' : `about ${Math.abs(n)}% ${n < 0 ? 'less' : 'more'} than normal`);
+const oneIn = (risk: number) => (risk <= 0.27 ? '1 delivery in 4' : risk <= 0.36 ? '1 delivery in 3' : '2 deliveries in 5');
+const TAGS: Record<SupplierId, string> = { hillside: 'On time', dockside: 'Cheap, slow', greenway: 'Better, dearer' };
+function supplierPicker(on: SupplierId, act: string, ids: SupplierId[], tag: (id: SupplierId) => string): string {
+  return `<div class="sups" role="tablist" style="grid-template-columns:repeat(${ids.length}, minmax(0, 1fr))">${ids.map((id) => `<button role="tab" class="sup ${id === on ? 'on' : ''}" aria-selected="${id === on}" data-act="${act}:${id}" aria-label="${SUPPLIER_BY_ID[id].person}, ${SUPPLIER_BY_ID[id].name}: ${tag(id)}">${supplierFace(id, 'mini')}<b>${SUPPLIER_BY_ID[id].person}</b><span>${tag(id)}</span></button>`).join('')}</div>`;
+}
+function tieLine(id: SupplierId): string {
+  const k = tie(state, id);
+  return `<div class="moodl ${k.rel < 45 ? 'low' : ''}">${FACE_ICON(k.rel)}<b>${tieWord(k)}</b><span>${tieWhy(k, now())}</span></div>`;
+}
+function supplierCard(id: SupplierId): string {
+  const x = SUPPLIER_BY_ID[id], t = now(), fresh = arrivesAt(t, id, 'bread'), other = arrivesAt(t, id, 'water');
+  const f = Math.round((x.factor.fresh - 1) * 100), o = Math.round((x.factor.other - 1) * 100);
+  const facts = [
+    `${CLOCK}<span>${x.cats ? `Arrives <b>${arrivalPhrase(t, fresh)}</b>` : `Fresh food arrives <b>${arrivalPhrase(t, fresh)}</b>, the rest <b>${arrivalPhrase(t, other)}</b>`}</span>`,
+    f === o ? `${COINS}<span>${f === 0 ? 'Normal prices' : `Prices ${pctWord(f)}`}${x.cats ? ', fresh food and dairy only' : ''}</span>` : `${COINS}<span>Goods that keep ${pctWord(o)}, fresh food ${pctWord(f)}</span>`,
+  ];
+  if (shortRisk(id)) facts.push(`${WARN}<span>About <b>${oneIn(shortRisk(id))}</b> comes 10 to 30% short. You get the money back for it, not the goods.</span>`);
+  if (id === 'greenway') facts.push(`${STAR.replace('"ico"', '"ico sm"')}<span>Better food: customers accept a price about 12% higher and buy a little more of it.</span>`);
+  return `<div class="card supc"><b class="nm2">${x.name}</b><div class="sub">${x.like}</div>
+    <div class="facts">${facts.map((y) => `<div>${y}</div>`).join('')}</div>${tieLine(id)}</div>`;
+}
+/** The bargaining card: same look as a customer's question. One try a day with each supplier; it is spent when you ask. */
+function hagglePanel(): string {
+  const x = SUPPLIER_BY_ID[supplier], gross = grossOf(supplier, basketLines()), d = dealToday(state, supplier), list = sizePct(supplier, gross);
+  let h = head(`Talk to ${x.person}`, `Your order: ${money(gross)} at list price`, 'hagback');
+  const card = (say: string, more: string) => `<div class="qcard"><div class="qtop">${supplierFace(supplier)}<div class="qbody"><div class="qwho"><span class="qic">${PERSON}</span> Supplier<span class="qname"> · ${x.person}</span></div><div class="bubble tail">${say}</div></div></div>${more}</div>`;
+  const risk = (pct: number) => (supplier === 'dockside' && shortRisk(supplier, pct) > shortRisk(supplier) ? `At ${pct}% off, about <b>${oneIn(shortRisk(supplier, pct))}</b> comes short instead of 1 in 4.` : '');
+  if (!d) {
+    if (askBlock(state, supplier, gross)) { haggle = false; return ordersPanel(); }
+    h += card(opener(state, supplier), ASKS.map((a, i) => `<button class="ans a${i}" data-act="ask:${a}" ${a <= list ? 'disabled' : ''}><i class="aico pc">${a}%</i><span>${ASK_WORDS[a]}: ${a}% off<small>${a <= list ? `you already get ${list}% for the size` : `saves ${money((gross * a) / 100)}`}</small></span>${CHEV}</button>`).join(''));
+    h += `<div class="card">${tieLine(supplier)}<div class="facts"><div>${CLOCK}<span>One try a day with ${x.person}, free. It is spent when you ask.</span></div>
+      <div>${BOX}<span>What counts: the size of the order, and how regularly you buy here.</span></div>
+      ${supplier === 'dockside' ? `<div>${WARN}<span>More than 4% off makes a short delivery more likely: about ${oneIn(shortRisk(supplier, 8)).replace(/deliver\w+ /, '')} at 8%, ${oneIn(shortRisk(supplier, 12)).replace(/deliver\w+ /, '')} at 12%.</span></div>` : ''}
+      ${list ? `<div>${COINS}<span>You already get ${list}% for the size. The two do not add up: the better one counts.</span></div>` : ''}</div>
+      <button class="btn ghost" data-act="hagback">Not now</button></div>`;
+    return h;
+  }
+  const off = money((gross * d.pct) / 100);
+  if (d.open) return h + card(d.line, `<div class="qstat">${WARN} Offer: ${d.pct}% off, that saves ${off}</div>
+    <button class="ans a0" data-act="deal:take"><i class="aico pc">${d.pct}%</i><span>Take ${d.pct}%</span>${CHEV}</button><button class="ans a2" data-act="deal:leave"><i class="aico">${ANS_ICONS[2]}</i><span>Leave it, ${list ? `keep the ${list}% for the size` : 'pay the list price'}</span>${CHEV}</button>`)
+    + (risk(d.pct) ? `<div class="helpline">${risk(d.pct)}</div>` : '');
+  const got = d.pct > 0;
+  return h + card(d.line, `<div class="qstat">${got ? CHECK : WARN} ${got ? `${d.pct}% off, that saves ${off}` : 'No discount from talking today'}</div>`)
+    + `<div class="helpline">${got ? `It holds today, for one order of ${money(d.min, 0)} or more. ${risk(d.pct)}` : `You can still order${list ? ` with the ${list}% for the size` : ' at the list price'}. ${x.person} will talk again tomorrow.`}</div>
+    <button class="btn primary" data-act="hagback">Back to the order</button>`;
+}
+/** "8 Bread, 3 Milk missing, $12.40 paid back" */
+const missing = (o: { short?: Order['short'] }) => (o.short ? `${o.short.lines.map((l) => `${l.qty} ${PRODUCT_BY_ID[l.pid].name}`).join(', ')} missing, ${money(o.short.refund)} paid back` : '');
+
 function standingEditor(pid: string): string {
   const p = PRODUCT_BY_ID[pid];
   const so = findStanding(state, pid);
   const t = now();
   const from = nextRunAfter(t);
   const d = soDraft?.pid === pid ? soDraft : { ...standingDraft(so, t), pid };
-  const { qty, days, paused } = d;
-  const arrive = p.fresh ? morningAfter(from, 0) : morningAfter(from, 2);
+  const { qty, days, paused, supplier: sup } = d, x = SUPPLIER_BY_ID[sup];
+  const arrive = arrivesAt(from, sup, pid);
   const names = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
   const order = [1, 2, 3, 4, 5, 6, 0];
   const every = days.length === 7;
   const exists = !!liveStanding(state, pid, t);
   const pausedBox = exists && paused ? `<div class="pausedbox" role="status"><div class="grow"><b>Paused</b><div class="sub">Nothing is bought until you resume. Saving a change keeps it paused.</div></div><button class="btn small" data-act="soresume:${pid}">Resume</button></div>` : '';
-  return `<div class="card editor"><div class="dtop">${productIcon(pid, 'big')}<div class="grow"><b>Repeat order: ${p.name}</b><div class="sub">${SUPPLIER_BY_ID.hillside.name} · ${money(p.cost)} each, no discount</div></div></div>${pausedBox}
+  return `<div class="card editor"><div class="dtop">${productIcon(pid, 'big')}<div class="grow"><b>Repeat order: ${p.name}</b><div class="sub">${x.name} · ${money(listPrice(sup, pid))} each, no discount</div></div></div>${pausedBox}
+    <div class="muted" style="margin:8px 0 4px">Who delivers it</div>
+    ${supplierPicker(sup, 'sosup', SUPPLIERS.filter((y) => sells(y.id, pid)).map((y) => y.id), (id) => `${money(listPrice(id, pid))} each`)}
     <div class="priceRow"><span>Amount each run</span><div class="step"><button class="btn small" data-act="soq:-5" aria-label="5 fewer" ${qty <= 5 ? 'disabled' : ''}>−5</button><span class="v">${qty}</span><button class="btn small" data-act="soq:5" aria-label="5 more">+5</button></div></div>
     <div class="muted" style="margin:6px 0 4px">Which days</div>
     <div class="days"><button class="dchip wide ${every ? 'on' : ''}" data-act="sod:all" aria-pressed="${every}">Every day</button>
       ${order.map((d) => `<button class="dchip ${days.includes(d) ? 'on' : ''}" data-act="sod:${d}" aria-pressed="${days.includes(d)}" aria-label="${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d]}">${names[d]}</button>`).join('')}</div>
-    <div class="facts"><div>${CLOCK}<span>Placed at 06:00 and paid then: <b>${money(standingCostPerRun(pid, qty))}</b> a run</span></div>
+    <div class="facts"><div>${CLOCK}<span>Placed at 06:00 and paid then: <b>${money(standingCostPerRun(pid, qty, sup))}</b> a run</span></div>
       <div>${CLOCK}<span>First run ${arrivalPhrase(t, from)}. Arrives ${arrivalPhrase(t, arrive)}.</span></div>
       ${lastsUntil(pid, arrive) ? `<div>${HOURGLASS}<span>${lastsUntil(pid, arrive)}</span></div>` : `<div>${LEAF}<span>Long life</span></div>`}
+      ${shortRisk(sup) ? `<div>${WARN}<span>About ${oneIn(shortRisk(sup))} comes 10 to 30% short. You get the money back for it.</span></div>` : ''}
       <div class="muted">If cash is short on the day, that run is skipped. Changes start at the next run.</div></div>
     <button class="btn primary" data-act="sosave" ${days.length ? '' : 'disabled'}>${exists ? 'Save change' : 'Start repeating'}</button>
     <div class="two">${exists ? `<button class="btn ghost" data-act="socancel:${pid}">Cancel repeat order</button>` : ''}<button class="btn ghost" data-act="soclose">Close</button></div></div>`;
@@ -520,12 +623,12 @@ function standingSection(): string {
   let h = `<h2 class="sec">${REPEAT} Standing orders</h2>`;
   for (const o of list) {
     const eff = standingAt(o, nextRunAfter(t));
-    const cost = standingCostPerRun(o.pid, eff.qty);
+    const cost = standingCostPerRun(o.pid, eff.qty, eff.supplier);
     perDay += (cost * eff.days.length) / 7;
     const nr = nextStandingRun(o, t);
     const dnames = eff.days.length === 7 ? 'Every day' : [1, 2, 3, 4, 5, 6, 0].filter((d) => eff.days.includes(d)).map((d) => ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][d]).join(' ');
     h += `<div class="card srow ${eff.paused ? 'paused' : ''}"><button class="sinfo" data-act="soedit:${o.pid}" aria-label="Edit repeat order for ${PRODUCT_BY_ID[o.pid].name}">
-      ${productIcon(o.pid)}<div class="grow"><b>${PRODUCT_BY_ID[o.pid].name} ×${eff.qty}</b><div class="sub">${dnames} · ${SUPPLIER_BY_ID.hillside.name}</div>
+      ${productIcon(o.pid)}<div class="grow"><b>${PRODUCT_BY_ID[o.pid].name} ×${eff.qty}</b><div class="sub">${dnames} · ${SUPPLIER_BY_ID[eff.supplier].name}</div>
       <div class="sub">${eff.paused ? 'Paused' : nr ? 'Next run ' + arrivalPhrase(t, nr).replace(/ \(.*/, '') : 'No run planned'} · ${money(cost)} a run</div></div></button>
       <button class="btn small tog" data-act="sopause:${o.pid}" aria-pressed="${!eff.paused}">${eff.paused ? 'Resume' : 'Pause'}</button></div>`;
   }
@@ -537,26 +640,30 @@ function standingSection(): string {
 
 function ordersPanel(): string {
   const t = now();
-  const lines = PRODUCTS.map((p) => ({ pid: p.id, qty: draft[p.id] ?? 0 }));
-  const q = orderQuote(lines);
-  const nextTier = q.pct === 0 ? { min: 400, pct: 4 } : q.pct === 4 ? { min: 800, pct: 7 } : null;
-  const freshAt = morningAfter(t, 0), slowAt = morningAfter(t, 2);
-  const counts: Record<string, number> = {};
-  for (const p of PRODUCTS) if ((draft[p.id] ?? 0) > 0) counts[p.cat] = (counts[p.cat] ?? 0) + 1;
   if (soEdit) return head('Repeat order', 'Placed for you every morning at 06:00.', 'soclose') + standingEditor(soEdit);
-  let h = head(SUPPLIER_BY_ID.hillside.name, `You pay now. Boxes arrive later${member(state, 'priya') ? ' and Priya unpacks them.' : ' and need unpacking in the Shop tab.'}`);
-  h += `<div class="deal">${nextTier ? `Spend ${money(nextTier.min, 0)} to save ${nextTier.pct}%. You are at ${money(q.gross, 0)}.` : `Best discount reached: you save ${q.pct}%.`}
-    <div class="sbar teal"><i style="width:${Math.min(100, (q.gross / 800) * 100)}%"></i></div></div>`;
+  if (haggle) return hagglePanel();
+  const x = SUPPLIER_BY_ID[supplier], mine = basket(), q = orderQuote(basketLines(), supplier, state), deal = dealToday(state, supplier);
+  const next = [...x.tiers].reverse().find((d) => q.gross < d.min);
+  const cats = CATEGORIES.filter((c) => !x.cats || x.cats.includes(c.id)), cat = orderCat === 'all' || cats.some((c) => c.id === orderCat) ? orderCat : cats[0].id;
+  const counts: Record<string, number> = {};
+  for (const p of PRODUCTS) if ((mine[p.id] ?? 0) > 0) counts[p.cat] = (counts[p.cat] ?? 0) + 1;
+  let h = head('Order goods', `You pay now, boxes come later${member(state, 'priya') ? '. Priya unpacks.' : '.'}`);
+  h += supplierPicker(supplier, 'sup', SUPPLIERS.map((y) => y.id), (id) => TAGS[id]);
+  h += supplierCard(supplier);
+  if (x.tiers.length) h += `<div class="deal">${next ? `Spend ${money(next.min, 0)} to save ${next.pct}%. You are at ${money(q.gross, 0)}.` : `Best volume discount reached: ${q.size}%.`}
+    <div class="sbar teal"><i style="width:${Math.min(100, (q.gross / x.tiers[0].min) * 100)}%"></i></div></div>`;
+  for (const o of state.orders.filter((y) => y.short && t - y.arriveTs < 2 * DAY_MS)) h += `<div class="req"><span class="rico">${WARN}</span><div class="grow"><b>${SUPPLIER_BY_ID[supplierOf(o)].name}: delivery #${o.id} came short</b><div class="rstate">${missing(o)}</div></div></div>`;
   h += standingSection();
-  h += `<h2 class="sec">Products</h2>` + catChips(orderCat, 'ocat', counts);
+  h += `<h2 class="sec">Products from ${x.person}</h2>` + catChips(cat, 'ocat', counts, cats);
   h += `<div class="ogrid">`;
-  for (const p of PRODUCTS.filter((x) => orderCat === 'all' || x.cat === orderCat)) {
-    const inc = incomingStock(state, p.id), box = boxedStock(state, p.id), n = draft[p.id] ?? 0;
-    const arrive = p.fresh ? freshAt : slowAt;
+  for (const p of PRODUCTS.filter((y) => sells(supplier, y.id) && (cat === 'all' || y.cat === cat))) {
+    const inc = incomingStock(state, p.id), box = boxedStock(state, p.id), n = mine[p.id] ?? 0;
+    const arrive = arrivesAt(t, supplier, p.id), price = listPrice(supplier, p.id), diff = round2(price - p.cost);
     const last = lastsUntil(p.id, arrive);
     h += `<div class="ocard ${n ? 'has' : ''}">
-      <div class="otop">${productIcon(p.id)}<div><b>${p.name}</b><div class="sub">${money(p.cost)} each</div></div></div>
-      ${profitEach(p.id)}
+      <div class="otop">${productIcon(p.id)}<div><b>${p.name}</b><div class="sub">${money(price)} each</div></div></div>
+      ${diff ? `<span class="chip2 ${diff > 0 ? 'over' : 'under'}">${money(Math.abs(diff))} ${diff > 0 ? 'above' : 'below'} normal</span>` : ''}
+      ${profitEach(p.id, price)}
       ${stockBar(p.id)}
       <div class="sub">${box ? `${box} in boxes · ` : ''}${inc ? `${inc} on the way · ` : ''}sells ~${p.goodDay}/day</div>
       <div class="life2">${lifeChip(p.id)}</div>
@@ -571,10 +678,17 @@ function ordersPanel(): string {
   const open = state.orders.filter((o) => !o.arrived);
   if (open.length) {
     h += `<h2 class="sec">On the way</h2>`;
-    for (const o of open) h += `<div class="card route ${popOrder === o.id ? 'pop' : ''}"><div class="icons">${o.lines.map((l) => productIcon(l.pid, 'mini')).join('')}</div><div class="grow"><b>Order #${o.id}${o.standing ? ' · repeat' : ''}</b><div class="sub">${o.lines.map((l) => `${l.qty} ${PRODUCT_BY_ID[l.pid].name}`).join(', ')}</div></div><div class="eta"><span class="chip2 when">${CLOCK} ${arrivalPhrase(t, o.arriveTs)}</span><div class="sub">paid ${money(o.total)}</div></div></div>`;
+    for (const o of open) h += `<div class="card route ${popOrder === o.id ? 'pop' : ''}"><div class="icons">${o.lines.map((l) => productIcon(l.pid, 'mini')).join('')}</div><div class="grow"><b>${SUPPLIER_BY_ID[supplierOf(o)].name}</b><div class="sub">#${o.id}${o.standing ? ' · repeat' : ''} · ${o.lines.map((l) => `${l.qty} ${PRODUCT_BY_ID[l.pid].name}`).join(', ')}</div></div><div class="eta"><span class="chip2 when">${CLOCK} ${arrivalPhrase(t, o.arriveTs)}</span><div class="sub">paid ${money(o.total)}</div></div></div>`;
   }
-  h += `<div class="sticky"><div class="kv"><span>Order total${q.pct ? ` (−${q.pct}% discount)` : ''}</span><b>${money(q.total)}</b></div>
-    <button class="btn primary" data-act="order" ${q.total <= 0 ? 'disabled' : ''}>${q.total <= 0 ? 'Add products to order' : `Pay ${money(q.total)} and order`}</button></div>`;
+  // The bottom bar: talking about the price first, then what it costs.
+  const block = askBlock(state, supplier, q.gross);
+  const talk = deal?.open ? `<button class="btn ghost ask" data-act="haggle">${x.person} offers ${deal.pct}%. Take it or leave it</button>`
+    : q.gross > 0 && !block ? `<button class="btn ghost ask" data-act="haggle">Ask ${x.person} for a discount</button>`
+    : q.gross > 0 && block === 'small' ? `<div class="tnote">From ${money(BARGAIN_MIN, 0)} you can ask ${x.person} for a discount.</div>`
+    : deal && !deal.open && deal.pct > 0 && q.gross > 0 ? `<div class="tnote">${q.deal ? (q.size ? `${q.deal}% from ${x.person} or ${q.size}% for the size: the better one counts.` : `${x.person} gave you ${q.deal}% off this order.${shortRisk(supplier, q.deal) > shortRisk(supplier) ? ` About ${oneIn(shortRisk(supplier, q.deal))} comes short.` : ''}`) : `${x.person}'s ${deal.pct}% needs an order of ${money(deal.min, 0)} or more.`}</div>`
+    : block === 'spent' && q.gross > 0 ? `<div class="tnote">You have talked to ${x.person} today. Try again tomorrow.</div>` : '';
+  if (q.gross > 0) h += `<div class="sticky">${talk}<div class="kv"><span>Order total${q.pct ? ` (−${q.pct}% ${q.deal > q.size ? 'bargained' : 'for the size'})` : ''}</span><b>${money(q.total)}</b></div>
+    <button class="btn primary" data-act="order">Pay ${money(q.total)} and order</button></div>`;
   return h;
 }
 
@@ -694,6 +808,12 @@ function reportHtml(r: Report): string {
     for (const [pid, v] of top) h += ln(`  ${PRODUCT_BY_ID[pid].name}`, money(v), 'loss');
     if (r.lostBoxed > 0) h += `<div class="note">${money(r.lostBoxed, 0)} was lost because goods sat in boxes. Unpack deliveries.</div>`;
   }
+  const crane = Object.entries(r.crane ?? {}).sort((x, y) => y[1] - x[1]), gone = crane.reduce((x, [, v]) => x + v, 0);
+  if (gone >= 1) { // an estimate, and no money lost: not red
+    const [pid, most] = crane[0], c = compare(state, pid);
+    h += ln(`Went to Crane's Market`, `about ${money(gone, 0)}`);
+    h += `<div class="note">Because of the price. Most of it: ${PRODUCT_BY_ID[pid].name}, about ${money(most, 0)}. ${c.stand === 'dearer' ? `You ask ${money(state.prices[pid])}, he asks ${money(c.crane)}.` : 'Your prices are close again now.'}</div>`;
+  }
   h += '<hr>';
   if (r.expired.length) {
     h += `<div class="loss">EXPIRED AND THROWN OUT</div>`;
@@ -703,11 +823,20 @@ function reportHtml(r: Report): string {
     h += ln('Money lost to waste', '-' + money(wasteCost), 'loss big');
   } else h += `<div>Nothing expired.</div>`;
   h += '<hr>';
+  if (r.short?.length || r.bargained) {
+    h += `<div>SUPPLIERS</div>`;
+    const short = r.short ?? [];
+    for (const x of short.slice(0, 4)) h += `<div class="warn">${SUPPLIER_BY_ID[x.supplier].name} came short (${dayName(x.ts)}): ${x.lines.map((l) => `${l.qty} ${PRODUCT_BY_ID[l.pid].name}`).join(', ')} missing</div>`;
+    if (short.length > 4) h += `<div class="warn">and ${short.length - 4} more short deliver${short.length === 5 ? 'y' : 'ies'}</div>`;
+    if (short.length) h += ln('Paid back for missing goods', '+' + money(short.reduce((a, x) => a + x.refund, 0)));
+    if (r.bargained) h += ln('Saved by bargaining on your last orders', money(r.bargained));
+    h += '<hr>';
+  }
   if (r.standing?.length) {
     h += `<div>REPEAT ORDERS</div>`;
     let spent = 0;
     for (const x of r.standing) {
-      if (x.ok) { spent += x.cost; h += ln(`${PRODUCT_BY_ID[x.pid].name} ×${x.qty} (${dayName(x.ts)})`, '-' + money(x.cost)); }
+      if (x.ok) { spent += x.cost; h += ln(`${PRODUCT_BY_ID[x.pid].name} ×${x.qty}${x.supplier && x.supplier !== HOME_SUPPLIER ? `, ${SUPPLIER_BY_ID[x.supplier].person}` : ''} (${dayName(x.ts)})`, '-' + money(x.cost)); }
       else h += `<div class="warn">${PRODUCT_BY_ID[x.pid].name} order skipped: not enough cash for ${money(x.cost)} (${dayName(x.ts)} 06:00)</div>`;
     }
     if (spent > 0) h += ln('Bought by repeat orders', '-' + money(spent), 'big');
@@ -799,6 +928,7 @@ function afterAdvance(presence: Presence, steps: number) {
   else if (presence === 'away' && state.report) {
     const r = state.report;
     const worth = r.sales > 0 || r.lost > 0 || r.expired.length || r.bills.length || r.deliveries.length || r.questionsLeft || Object.keys(r.requests).length || r.staffNews?.length || r.hours >= 3;
+    if (!worth && r.bargained) state.bargained = round2((state.bargained ?? 0) + r.bargained); // kept for the next report that is shown
     if (worth) { r.starterNote = !state.starterNoteShown; state.starterNoteShown = true; pendingReport = r; overlay = 'report'; }
     state.report = null;
   } else state.report = null;
@@ -809,8 +939,11 @@ function runClock(forceAway = false) {
   const gap = t - lastTick;
   lastTick = t;
   const presence: Presence = forceAway || gap > 90_000 ? 'away' : 'present';
+  const known = new Set(state.orders.filter((o) => o.short).map((o) => o.id));
   const steps = advance(state, now(), presence);
   afterAdvance(presence, steps);
+  const short = presence === 'present' && steps ? state.orders.find((o) => o.short && !known.has(o.id)) : undefined; // (away: it is in the report)
+  if (short) flash(`${SUPPLIER_BY_ID[supplierOf(short)].name} came short: ${missing(short)}.`);
   return steps;
 }
 
@@ -829,7 +962,7 @@ function spotTap(i: number) {
     refresh(); $('panel').scrollTop = 0;
   } else flash(`Buy shelf spot ${state.plan.length + 1} first. They open in order.`);
 }
-function resetViews() { selSlot = null; buyConfirm = false; soEdit = null; soDraft = null; staffOpen = false; goConfirm = null; }
+function resetViews() { haggle = false; craneOpen = false; fromCrane = false; selSlot = null; buyConfirm = false; soEdit = null; soDraft = null; staffOpen = false; goConfirm = null; }
 
 document.addEventListener('input', (ev) => { const t = ev.target as HTMLElement; if (t.id === 'shopname') shopDraft = (t as HTMLInputElement).value; });
 
@@ -871,7 +1004,10 @@ document.addEventListener('click', (ev) => {
     case 'fixprice': { tab = 'shelves'; collapsed = false; resetViews(); const i = state.plan.indexOf(a); selSlot = i >= 0 ? i : null; toTop = true; break; }
     // shelves
     case 'spot': selSlot = Number(a); buyConfirm = false; toTop = true; pickedAt = Date.now(); break;
-    case 'spotback': selSlot = null; toTop = true; break;
+    case 'spotback': selSlot = null; craneOpen = fromCrane; fromCrane = false; toTop = true; break;
+    case 'crane': craneOpen = true; toTop = true; break;
+    case 'craneback': craneOpen = false; toTop = true; break;
+    case 'crprice': { const i = state.plan.indexOf(a); if (i < 0) { msg = `${PRODUCT_BY_ID[a].name} leaves your shelves at 07:00. Put it on a shelf to set its price.`; break; } craneOpen = false; fromCrane = true; selSlot = i; pickedAt = Date.now(); toTop = true; break; }
     case 'scat': shelfCat = a; break;
     case 'place': {
       const slot = Number(a);
@@ -891,15 +1027,21 @@ document.addEventListener('click', (ev) => {
     case 'buyspot': { if (!buyConfirm) break; const r = buySpot(state); buyConfirm = false; boughtAt = Date.now(); if (r.ok) { popSlot = state.plan.length - 1; clearPopsLater(); } msg = r.msg; break; }
     // orders
     case 'ocat': orderCat = a; break;
-    case 'qty': draft[a] = Math.max(0, (draft[a] ?? 0) + Number(b)); break;
+    case 'sup': supplier = a as SupplierId; haggle = false; break;
+    case 'qty': basket()[a] = Math.max(0, (basket()[a] ?? 0) + Number(b)); break;
+    case 'haggle': haggle = true; pickedAt = Date.now(); toTop = true; break;
+    case 'hagback': haggle = false; break;
+    case 'ask': if (since(pickedAt)) return; bargain(state, t, supplier, Number(a), basketLines()); boughtAt = Date.now(); toTop = true; break; // (the buttons change place: a double tap must not take or leave the offer)
+    case 'deal': settle(state, supplier, a === 'take'); boughtAt = Date.now(); toTop = true; break;
     case 'order': {
-      const r = placeOrder(state, t, PRODUCTS.map((p) => ({ pid: p.id, qty: draft[p.id] ?? 0 })));
-      if (r.ok) { draft = {}; popOrder = state.orders[state.orders.length - 1].id; clearPopsLater(); }
+      const r = placeOrder(state, t, basketLines(), { supplier });
+      if (r.ok) { baskets[supplier] = {}; popOrder = state.orders[state.orders.length - 1].id; clearPopsLater(); }
       msg = r.msg; break;
     }
     // standing orders
     case 'soedit': {
       soEdit = a; soDraft = { pid: a, ...standingDraft(findStanding(state, a), t) };
+      if (!liveStanding(state, a, t) && sells(supplier, a)) soDraft.supplier = supplier; // a new one starts with the supplier you are looking at
       tab = 'orders'; collapsed = false; toTop = true; break;
     }
     case 'soq': if (soDraft) soDraft.qty = Math.max(5, Math.min(500, soDraft.qty + Number(a))); break;
@@ -907,7 +1049,8 @@ document.addEventListener('click', (ev) => {
       if (a === 'all') soDraft.days = [...EVERY_DAY];
       else { const d = Number(a); soDraft.days = soDraft.days.includes(d) ? soDraft.days.filter((x) => x !== d) : [...soDraft.days, d].sort(); }
     } break;
-    case 'sosave': if (soDraft) { msg = setStanding(state, t, soDraft.pid, { qty: soDraft.qty, days: soDraft.days, paused: soDraft.paused }).msg; soEdit = null; soDraft = null; } break;
+    case 'sosup': if (soDraft) soDraft.supplier = a as SupplierId; break;
+    case 'sosave': if (soDraft) { msg = setStanding(state, t, soDraft.pid, { qty: soDraft.qty, days: soDraft.days, paused: soDraft.paused, supplier: soDraft.supplier }).msg; soEdit = null; soDraft = null; } break;
     case 'soresume': { msg = setStanding(state, t, a, { paused: false }).msg; if (soDraft) soDraft.paused = false; break; }
     case 'socancel': msg = cancelStanding(state, t, a).msg; soEdit = null; soDraft = null; break;
     case 'soclose': soEdit = null; soDraft = null; break;
@@ -931,7 +1074,7 @@ document.addEventListener('click', (ev) => {
       else doSkip(delta);
       break;
     }
-    case 'restart': state = fresh(); shopDraft = null; draft = {}; overlay = 'none'; pendingReport = null; tab = 'shop'; collapsed = false; skipOpen = false; resetViews(); break;
+    case 'restart': state = fresh(); shopDraft = null; baskets = {}; supplier = HOME_SUPPLIER; overlay = 'none'; pendingReport = null; tab = 'shop'; collapsed = false; skipOpen = false; resetViews(); break;
   }
   refresh();
   if (toTop) $('panel').scrollTop = 0;
@@ -971,6 +1114,7 @@ bindClockPress();
   hideToast();
   const steps = runClock(true); // everything since the last visit
   if (!steps && state.report) state.report = null;
+  restoreBaskets();
   refresh();
   if (isOpenHour(now())) scene.seedCustomers(3);
   setTimeout(panHint, 1200);

@@ -27,7 +27,7 @@ export function describe(s: GameState, q: Question): QuestionView {
   const have = !!item.pid && s.shelves.includes(item.pid) && okStock(s, item.pid) > 0;
   return {
     who, text: `Do you have ${item.name}?`,
-    answers: [have ? 'Yes, it is on the shelf. Let me show you.' : 'Not yet. I will try to get it.', 'Sorry, the shop is too small.', 'Try the shop across the street.'],
+    answers: [have ? 'Yes, it is on the shelf. Let me show you.' : 'Not yet. I will try to get it.', 'Sorry, the shop is too small.', 'Try Crane\'s Market across the street.'],
   };
 }
 
