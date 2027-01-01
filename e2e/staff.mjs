@@ -30,7 +30,7 @@ for (const [W, H] of [[390, 844], [360, 800]]) {
   await st(() => { const g = window.__shop; g.state.questions = []; g.state.cash = 5000; for (const l of g.state.lots) { l.qty = 9999; l.exp = null; } g.refresh(); });
   check(`${W}: the Staff row is on the Shop tab from day 1, and there are still five tabs`, await page.locator('.staffrow').count() === 1 && await page.locator('#tabs button').count() === 5);
   await act('staff'); const l1 = await looks('Staff, nobody hired'); check(`${W}: nothing red on the Staff screen`, l1.red.length === 0, l1.red.join('|'));
-  check(`${W}: three people, each with wage, cost a day, tasks and temperament`, await st(() => { const c = [...document.querySelectorAll('.card.stf')]; const t = c.map((x) => x.innerText); return c.length === 3 && /\$420 a week/.test(t[0]) && /costs \$60 a day/.test(t[0]) && /\$385/.test(t[1]) && /\$55 a day/.test(t[1]) && /\$245/.test(t[2]) && /\$35 a day/.test(t[2]) && c.every((x) => x.querySelectorAll('li').length >= 2); }));
+  check(`${W}: three people, each with wage, cost a day, tasks and temperament`, await st(() => { const c = [...document.querySelectorAll('.card.stf')]; const t = c.map((x) => x.innerText); return c.length === 3 && /\$420 a week/.test(t[0]) && /costs \$60 a day/.test(t[0]) && /\$280/.test(t[1]) && /\$40 a day/.test(t[1]) && /\$245/.test(t[2]) && /\$35 a day/.test(t[2]) && c.every((x) => x.querySelectorAll('li').length >= 2); }));
   // not enough cash: the button is off and says why
   await st(() => { window.__shop.state.cash = 100; window.__shop.refresh(); });
   check(`${W}: too little cash: hiring is off and says why`, await page.locator('[data-act="hire:tomas"]').isDisabled() && /You need \$420 in cash/.test(await page.locator('.card.stf').first().innerText()));
@@ -41,16 +41,16 @@ for (const [W, H] of [[390, 844], [360, 800]]) {
   await act('hire:priya'); await act('hire:gus'); await act('close');
   // the wage bill announced on the Money page
   await act('tab:money'); const money = await page.locator('#panel').innerText();
-  check(`${W}: the Money page shows the wages in the next bills (six days until Monday)`, /Next bills: \$1,775/.test(money) && /Tomás, 6 days by payday\s*\$360/.test(money) && /Gus, 6 days by payday\s*\$210/.test(money), money.slice(0, 400));
+  check(`${W}: the Money page shows the wages in the next bills (six days until Monday)`, /Next bills: \$1,685/.test(money) && /Tomás, 6 days by payday\s*\$360/.test(money) && /Gus, 6 days by payday\s*\$210/.test(money), money.slice(0, 400));
   await looks('Money');
   // a week later
   await skipWeek();
   const rep = await page.locator('.receipt').innerText();
-  check(`${W}: the report lists the wages paid by days worked`, /Wages Tomás, 6 days \(Mon\)\s*-\$360\.00/.test(rep) && /Wages Priya, 6 days \(Mon\)\s*-\$330\.00/.test(rep) && /Wages Gus, 6 days \(Mon\)\s*-\$210\.00/.test(rep), rep.slice(0, 1500));
+  check(`${W}: the report lists the wages paid by days worked`, /Wages Tomás, 6 days \(Mon\)\s*-\$360\.00/.test(rep) && /Wages Priya, 6 days \(Mon\)\s*-\$240\.00/.test(rep) && /Wages Gus, 6 days \(Mon\)\s*-\$210\.00/.test(rep), rep.slice(0, 1500));
   check(`${W}: one line on what each one did`, /Tomás, 7 days\. Served/.test(rep) && /Priya, 7 days\./.test(rep) && /Gus, 7 days\. Cleaned/.test(rep));
   const num = (re) => Number((rep.match(re)?.[1] ?? 'NaN').replace(/,/g, ''));
   const sum = num(/PROFIT\s*\nSales\s*\$([\d,.]+)/) - num(/cost you\)\s*-\$([\d,.]+)/) - (/thrown out\s*-\$/.test(rep) ? num(/thrown out\s*-\$([\d,.]+)/) : 0) - num(/\nBills\s*-\$([\d,.]+)/) - num(/Wages for the days worked\s*-\$([\d,.]+)/);
-  check(`${W}: wages of the 7 days worked (7 × $150) are in the profit, once, and it adds up`, num(/Wages for the days worked\s*-\$([\d,.]+)/) === 1050 && Math.abs(sum - num(/\nPROFIT\s*\$([\d,.]+)/)) < 0.02, `${sum} ${num(/\nPROFIT\s*\$([\d,.]+)/)}`);
+  check(`${W}: wages of the 7 days worked (7 × $135) are in the profit, once, and it adds up`, num(/Wages for the days worked\s*-\$([\d,.]+)/) === 945 && Math.abs(sum - num(/\nPROFIT\s*\$([\d,.]+)/)) < 0.02, `${sum} ${num(/\nPROFIT\s*\$([\d,.]+)/)}`);
   await looks('report');
   await act('reportClose');
   check(`${W}: the shop was kept clean and nothing is in boxes`, await st(() => window.__shop.state.dirt < 25 && window.__shop.state.garbage < 25 && !window.__shop.state.lots.some((l) => l.boxed)));
