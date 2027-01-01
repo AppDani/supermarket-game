@@ -1,9 +1,10 @@
 // "What to do now": one obvious next step for the main screen. Pure, no DOM.
-import { CHORE_COST, CLOSE_HOUR, OPEN_HOUR, PRODUCT_BY_ID, RUSH_COST, STAFF_BY_ID, SUPPLIER_BY_ID } from './data';
-import { boxedStock, boxGroups, canServe, incomingStock, isOpenHour, okStock, traffic } from './engine';
+import { CHORE_COST, CLOSE_HOUR, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, RUSH_COST, STAFF_BY_ID, SUPPLIER_BY_ID } from './data';
+import { boxedStock, canServe, incomingStock, isOpenHour, okStock, traffic } from './engine';
 import { batchesOf, expiringSoon } from './expiry';
 import { lastDay, member } from './staff';
-import { fit } from './words';
+import { boxesWaiting, unshelved } from './goods';
+import { fit, named } from './words';
 import type { GameState } from './types';
 
 export interface Hint {
@@ -42,12 +43,17 @@ export function nextHint(s: GameState, now: number): Hint {
   if (!s.opened) return { id: 'open', text: 'Name your shop and open the doors.' };
   if (open && s.questions.length) return { id: 'question', text: 'A customer is waiting. Pick an answer below.' };
   const here = (id: 'priya' | 'gus') => { const m = member(s, id); return !!m && m.from <= now; }; // they do these jobs themselves: no need to send the player
-  const box = boxGroups(s)[0];
-  if (box && !here('priya')) {
+  const box = boxesWaiting(s, now)[0];
+  if (box) {
     const names = box.goods.map((l) => PRODUCT_BY_ID[l.pid].name).join(', '), n = box.orders.length, who = SUPPLIER_BY_ID[box.supplier].person;
     return n === 1 ? { id: 'unpack', text: `A delivery is sitting in boxes (${names}). Unpack it so it can be sold.`, cta: { label: 'Unpack it', act: `unpack:${box.supplier}` } }
       : { id: 'unpack', text: `${n} deliveries from ${who} are sitting in boxes (${names}). Unpack them together.`, cta: { label: 'Unpack them', act: `unpack:${box.supplier}` } };
   }
+  // Unpacked, but nobody can buy it, while a spot is empty. (Not for a few left-over pieces.)
+  const idle = unshelved(s, PRODUCTS.map((p) => p.id)).filter((p) => okStock(s, p) >= Math.max(3, PRODUCT_BY_ID[p].goodDay * 0.1) && !(open && s.shelves.includes(p)))
+    .sort((a, b) => (PRODUCT_BY_ID[a].lasts ?? 999) - (PRODUCT_BY_ID[b].lasts ?? 999)); // (what spoils first gets the first spot)
+  const free = s.plan.filter((p) => !p).length;
+  if (idle.length && free && free < s.plan.length) return { id: 'noshelf', text: `${named(idle)} ${fit(idle, 'has', 'have')} no shelf yet, so nobody can buy ${fit(idle, 'it', 'them')}. ${free === 1 ? 'One shelf spot is' : `${free} shelf spots are`} empty.`, cta: { label: 'Put on a shelf', act: `shelf:${idle.join(',')}` } };
   const skipped = s.standingLog?.[0];
   if (skipped && !skipped.ok && now - skipped.ts < 30 * 3600_000) {
     return { id: 'skipped', text: `${PRODUCT_BY_ID[skipped.pid].name} repeat order skipped: not enough cash for $${skipped.cost.toFixed(2)}.`, cta: { label: 'See money', act: 'tab:money' } };
@@ -55,13 +61,14 @@ export function nextHint(s: GameState, now: number): Hint {
   const soon = expiringSoon(s, now).find((e) => e.badge.qty >= Math.max(3, PRODUCT_BY_ID[e.pid].goodDay * 0.1));
   if (soon) {
     const name = PRODUCT_BY_ID[soon.pid].name;
-    const onShelf = s.shelves.includes(soon.pid);
+    const onShelf = s.shelves.includes(soon.pid) || s.plan.includes(soon.pid);
+    if (open && !s.shelves.includes(soon.pid) && onShelf && soon.badge.days === 0) return { id: 'expiring', text: `${name} ${fit(soon.pid, 'goes', 'go')} on a shelf tomorrow, but ${soon.badge.text}.`, cta: { label: 'See shelves', act: 'tab:shelves' } };
     return onShelf
       ? { id: 'expiring', text: `${here('priya') ? 'Priya says: lower' : 'Lower'} the price on ${name.toLowerCase()}: ${soon.badge.text}.`, cta: { label: `Lower ${name.toLowerCase()} price`, act: `fixprice:${soon.pid}` } }
-      : { id: 'expiring', text: `${name} ${fit(soon.pid, 'is', 'are')} not on a shelf and ${soon.badge.text}. Put ${fit(soon.pid, 'it', 'them')} on a shelf.`, cta: { label: 'Set shelves', act: 'tab:shelves' } };
+      : { id: 'expiring', text: `${name} ${fit(soon.pid, 'is', 'are')} not on a shelf and ${soon.badge.text}. Put ${fit(soon.pid, 'it', 'them')} on a shelf.`, cta: { label: 'Put on a shelf', act: `shelf:${soon.pid}` } };
   }
   const warn = priyaWarning(s, now);
-  if (warn) return { id: 'expiring', text: warn.text, cta: s.shelves.includes(warn.pid) ? { label: `Lower ${PRODUCT_BY_ID[warn.pid].name.toLowerCase()} price`, act: `fixprice:${warn.pid}` } : { label: 'Set shelves', act: 'tab:shelves' } };
+  if (warn) return { id: 'expiring', text: warn.text, cta: s.shelves.includes(warn.pid) ? { label: `Lower ${PRODUCT_BY_ID[warn.pid].name.toLowerCase()} price`, act: `fixprice:${warn.pid}` } : s.plan.includes(warn.pid) ? { label: 'Set shelves', act: 'tab:shelves' } : { label: 'Put on a shelf', act: `shelf:${warn.pid}` } };
   if (open && canServe(s, now) && s.energy >= RUSH_COST) return { id: 'serve', text: 'A queue is forming. Serve it yourself to sell more.', cta: { label: 'Serve the queue', act: 'serve' } };
   const onShelf = s.shelves.filter((p): p is string => !!p);
   const low = onShelf.find((pid) => okStock(s, pid) < PRODUCT_BY_ID[pid].goodDay * 0.3 && incomingStock(s, pid) + boxedStock(s, pid) === 0);

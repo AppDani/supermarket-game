@@ -7,6 +7,7 @@ import {
 } from './data';
 import { hash, mulberry32, normal } from './rng';
 import { credit, daysOwedBy, oldWages, onShift, owedBy, pace, staffAsks, staffEvening, staffMorning } from './staff';
+import { whereNow } from './goods';
 import { cranePull } from './rival';
 import { arrivesAt, dealPct, dealToday, feltPrice, grossOf, listPrice, noteOrder, nowFee, qualityDraw, sells, shortOf, shortRisk, sizePct, supplierOf, suppliersEvening } from './suppliers';
 import type { DayStats, GameState, Lot, Order, Presence, Question, RepCause, Report, Short, StaffId, StandingFields, StandingOrder, StandingRun, SupplierId } from './types';
@@ -909,13 +910,14 @@ export function boxGroups(s: GameState): BoxGroup[] {
   }
   return out;
 }
-/** Unpack everything from one supplier, or nothing when there is too little energy. */
-export function unpackFrom(s: GameState, now: number, supplier: SupplierId): ActionResult {
+/** Unpack everything from one supplier, or nothing when there is too little energy. `noShelf`: what nobody can buy yet, because it has no shelf. */
+export function unpackFrom(s: GameState, now: number, supplier: SupplierId): ActionResult & { noShelf?: string[] } {
   const g = boxGroups(s).find((x) => x.supplier === supplier);
   if (!g) return fail('Nothing to unpack.');
   if (!spend(s, now, g.cost)) return fail('Too tired. Energy comes back 1 point every 9 minutes, or have a coffee.');
   for (const l of s.lots) if (l.boxed && supplierOf(l) === supplier) l.boxed = false;
-  return { ok: true, msg: `Unpacked${g.orders.length > 1 ? ` ${g.orders.length} deliveries` : ''}. The goods are on the shelves.` };
+  const where = whereNow(s, now, g.goods.map((l) => l.pid));
+  return { ok: true, msg: `Unpacked${g.orders.length > 1 ? ` ${g.orders.length} deliveries` : ''}. ${where.text}`, noShelf: where.noShelf };
 }
 
 export function cleanShop(s: GameState, now: number): ActionResult {

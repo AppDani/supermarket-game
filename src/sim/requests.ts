@@ -40,7 +40,7 @@ export function requestState(s: GameState, id: string, now: number): { state: Re
     return { state: 'boxed', label: 'Delivered, still in boxes', action: { label: 'Unpack it', act: `unpack:${supplierOf(lot)}` } };
   }
   if (orders.length && incomingStock(s, pid) > 0) return { state: 'ordered', label: `Ordered, arrives ${arrivalPhrase(now, orders[0].arriveTs)}` };
-  if (okStock(s, pid) > 0) return { state: 'inback', label: 'In your back room', action: { label: 'Stock it', act: 'tab:shelves' } };
+  if (okStock(s, pid) > 0) return { state: 'inback', label: 'In your back room, no shelf yet', action: { label: 'Stock it', act: `shelf:${pid}` } };
   return { state: 'open', label: 'Not stocked yet', action: { label: 'Order it', act: 'tab:orders' } };
 }
 

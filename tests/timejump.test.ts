@@ -168,7 +168,7 @@ describe('customer requests: state and clearing', () => {
     s.lots.push({ pid: 'apples', qty: 30, arrive: t0, exp: null, boxed: true, unitCost: 0.45, orderId: 7 } as any);
     expect(requestState(s, 'apples', t0).action!.act).toBe('unpack:hillside');
     s.lots[s.lots.length - 1].boxed = false;
-    expect(requestState(s, 'apples', t0)).toMatchObject({ state: 'inback', action: { act: 'tab:shelves' } });
+    expect(requestState(s, 'apples', t0)).toMatchObject({ state: 'inback', action: { act: 'shelf:apples' } });
   });
   it('planned for tomorrow, then on the shelf: both quiet', () => {
     const s = base();

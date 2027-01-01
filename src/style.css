@@ -555,3 +555,13 @@ button.chip.rep { color: inherit; font: inherit; font-weight: 700; min-width: 48
 .rrow { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,.08); } .rrow .grow { flex: 1; min-width: 0; } .rrow b { font-size: 15px; line-height: 1.25; } .rrow .sub { font-size: 13px; line-height: 1.35; color: var(--muted); } .rrow .btn { flex: none; min-width: 92px; padding: 0 10px; }
 .rpts { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 54px; padding: 3px 6px; border-radius: 10px; font-size: 14px; font-weight: 800; white-space: nowrap; background: rgba(255,255,255,.1); color: #cfdbe4; } .rpts .ico { width: 14px; height: 14px; }
 .rpts.up { background: rgba(47,184,162,.22); color: #8ff0dc; } .rpts.down { background: rgba(246,178,74,.2); color: #ffd28a; }
+
+/* ===== where are my goods ===== */
+.stk .state { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; color: #8ff0dc; } .stk .state .ico { flex: none; margin-top: 2px; } .stk .state b { display: block; font-size: 15px; line-height: 1.3; } .stk .state span { display: block; font-size: 13px; line-height: 1.35; color: var(--muted); }
+.stk .state.hot { color: #ffd28a; }
+.stk .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .stk .acts .btn { flex: 1 1 0; min-width: 120px; min-height: 48px; font-size: 15px; white-space: nowrap; }
+.stk > .btn.ghost { min-height: 48px; margin-top: 8px; }
+.ocard .chip2 .ico { flex: none; }
+#toast.ask { pointer-events: auto; z-index: 3; padding-bottom: 12px; } #toast:not(.show) { pointer-events: none; } #toast .btn { margin-top: 10px; }
+.todo { margin-top: 10px; padding: 10px; border-radius: 8px; border: 2px solid #c98a1b; background: #fdeecb; font-size: 14px; line-height: 1.4; } .todo > div + div { margin-top: 6px; }
+.receipt .todo .btn.primary { position: static; margin-top: 10px; min-height: 48px; box-shadow: none; }
