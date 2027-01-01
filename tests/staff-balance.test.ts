@@ -6,8 +6,11 @@ import type { StaffId } from '../src/sim/types';
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 const ALL: StaffId[] = ['tomas', 'priya', 'gus'];
 const from = (day: number, ids: StaffId[]): Style['hire'] => (_s, _now, d) => (d >= day ? ids : []);
-/** The same players on commit ca7ad0e, before Dex, Noor and Crane's Market. */
-const BEFORE = { 'four visits a day': 24997, 'two visits a day': 20764 };
+/**
+ * What the same players earn on commit 57a1f64: the mean of a run in UTC ($25,756 and $21,917) and one in Israel time ($26,049 and $21,657).
+ * Before Dex, Noor and Crane's Market (ca7ad0e) it was $24,997 and $20,764. It moved because unpacking together saves energy for other work.
+ */
+const BEFORE = { 'four visits a day': 25903, 'two visits a day': 21787 };
 const runs = (st: Style) => SEEDS.map((k) => play(k, st));
 const worth = (r: Run[], day = 40) => mean(r.map((x) => x.rows[day - 1].worth));
 const line = (name: string, r: Run[], base?: Run[]) => {
@@ -20,7 +23,7 @@ describe('do the wages earn themselves back?', () => {
     const log: string[] = [];
     for (const [name, st] of [['four visits a day', SENSIBLE], ['two visits a day', CASUAL]] as const) {
       const none = runs(st); log.push(line(`${name}, nobody`, none));
-      expect(Math.abs(worth(none) / BEFORE[name] - 1), 'only Marta, no bargaining: about what it was before the other suppliers and Crane').toBeLessThan(0.05);
+      expect(Math.abs(worth(none) / BEFORE[name] - 1), 'only Marta, no bargaining: about what it was on 57a1f64').toBeLessThan(0.05);
       for (const r of none) { expect(r.firstOverdraft).toBeNull(); expect(r.bankruptDay).toBeNull(); expect(r.affordable).toBeGreaterThanOrEqual(4); expect(r.affordable).toBeLessThanOrEqual(7); }
       log.push(`  first wage affordable on day ${none.map((r) => r.affordable).join(' ')}`);
       const gain: Record<string, number> = {};
