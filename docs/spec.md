@@ -25,7 +25,8 @@ You open a tiny neighborhood market with little cash and nobody to help. **(you)
 ## 3. The clock
 
 - One real day is one shop day. The shop shows the phone's own date and time.
-- The shop is open 07:00 to 21:00.
+- The shop is open 07:00 to 21:00. An hour is counted when it is over, so the closing at 21:00 is counted at 22:00.
+- Each calendar date has one midnight, one 06:00, one 07:00 and one closing, also when the player travels or the clock changes (section 18).
 - When you return, the game works out everything that happened while you were away, hour by hour, and shows a short report: sales, what ran out, what expired, bills paid, and what customers said.
 - The very first visit works at any hour: a small opening event brings in about 10 customers, so nobody starts at a closed door.
 
@@ -196,7 +197,7 @@ Step 1 only: the tiny shop, alone, with 8 products, as a fixed painted picture (
 
 **Repeat orders (you, 2026-12-30).** Per product: an amount, a supplier, and the days (every day or chosen weekdays). The order is placed at 06:00 each shop day at the normal price, paid then, with the normal lead time (fresh next morning, others about 2 days). It also runs while you are away, hour by hour in the same way. No energy, no discount. If cash cannot pay for the whole order, that day's order is skipped (never an overdraft, never a partial order) and the report says so. You can pause, change or cancel at any time; changes start with the next 06:00 run. Reports list what standing orders bought and what they cost, and skipped runs. One standing order per product; one supplier for now.
 
-**Expiry made visible (you, 2026-12-30).** Stock is kept in batches with an expiry time and the oldest batch is sold first. A batch that arrives at 07:00 and lasts N days is thrown out at 07:00 on day N. Every product card shows its shelf life ("Lasts 4 days" or "Long life"); the Stock (back room) tab lists batches, soonest first, with badges for goods that expire today or tomorrow; ordering shows "Will last until <day>"; the hint on the main screen suggests lowering the price when a lot is about to expire; reports show what was thrown away and what it cost.
+**Expiry made visible (you, 2026-12-30).** Stock is kept in batches with an expiry time and the oldest batch is sold first. A batch that arrives at 07:00 and lasts N days is thrown out at 07:00 on day N, by the phone's clock, also across a clock change. Every product card shows its shelf life ("Lasts 4 days" or "Long life"); the Stock (back room) tab lists batches, soonest first, with badges for goods that expire today or tomorrow; ordering shows "Will last until <day>"; the hint on the main screen suggests lowering the price when a lot is about to expire; reports show what was thrown away and what it cost.
 
 **Design pass 3: match the approved screen (owner, 2026-12-30).** The shop is a cut-away corner shop seen from the front-left: a dark facade with a glowing orange neon trim, a lit sign with the player's own shop name, big shop windows with a warm interior veil, a glossy floor that faintly mirrors the shop (best quality level only), warm light pools, a coffee corner with two machines and a lit cup sign, a lit Checkout sign, a glowing blue fridge, hanging and potted plants, a cashier in a green apron holding a paper bag, customers with bags, trees with fairy lights and neighbouring buildings with lit windows. A cheap bloom post effect makes the neon and lamps glow. Quality levels: 0 = bloom + floor reflection, 1 = no bloom or reflection (soft glow sprites instead), 2 = lightest (no shadows, 1x pixel ratio, no glow). The game drops a level on its own when the frame rate stays under 26 fps; `?q=high`, `?q=low`, `?q=lowest` pin a level for testing. Every panel, pill, tab bar, toast, popover and picker uses the same dark teal-navy glass with a soft inner light, orange primary and teal secondary buttons, and icons in circles. The customer question card shows a rounded 3D portrait, a "Customer" label, a speech bubble with a tail and full-width answers with a boxed icon and a chevron (orange first, teal second). Customer portraits are drawn at runtime from the same people models as the scene. The paper receipt for "while you were away" stays a paper receipt (owner decision).
 
@@ -394,3 +395,24 @@ The closing and "If you closed now" are one function (`judgeDay`), so they canno
 **Saves.** All new fields are optional. Priya in an older save: days worked until the shop is opened with the new version, also those while it was away, stay owed at $55; from then on a day costs $40. Her mood does not change.
 
 **Checks.** `tests/atonce.test.ts`, `tests/repview.test.ts`, `tests/oldsaves.test.ts` (saves played on the live versions ca7ad0e and dd3f819, `e2e/fixtures/`), `e2e/v23.mjs` (all of it on the screen, and shots).
+
+## 18. Where are my goods, and every date once
+
+**Where are my goods (the owner, 2027-01-01).** Players thought that goods they had paid for were lost: they were in boxes, or had no shelf. The rules stay as they were; the game now says it (`src/sim/goods.ts`).
+- **Stock tab.** Every product has its state in plain words and the next step as a button: "On sale now"; "In boxes" with "Unpack" (the same action and energy as in the Shop tab, for the whole supplier); "No shelf yet" with "Put on a shelf"; "Starts tomorrow 07:00" with the $25 change as an option. What needs something stands at the top. The number on the tab counts those products, and as before food that expires today or tomorrow. With Priya at work, boxes are her job and do not count.
+- **"Put on a shelf"** takes an empty spot with one tap and says when it starts. Without an empty spot it opens the shelves to choose one. It never takes a product off by itself. For several products, one tap fills the empty spots, what spoils first goes first, and the rest gets "Choose a spot".
+- **After unpacking** the message names what is on sale and what has no shelf, with the button.
+- **Orders.** "No shelf yet" on the card, and after paying the same button. It never stops an order.
+- **Report.** Waiting boxes (with the sales lost because of them) and goods without a shelf stand under the totals, with "Go to Stock". For goods without a shelf the lost sales are not known: customers do not miss what was never there.
+- **"Do this now"** names goods without a shelf while a spot is empty.
+
+**Every date once (the owner, 2027-01-01).** The shop follows the phone's clock, and that clock can jump. The save remembers the last date whose midnight, 06:00, 07:00 and closing were done (`GameState.clock`, `src/sim/clock.ts`).
+- An hour that comes again (a flight west, the end of summer time) trades normally, but the rent, wages, repeat orders, shelf changes and the closing do not happen a second time. After a flight west the next opening can be two dates away; the panels then name the day.
+- What the clock jumped over (a flight east, the start of summer time, also where the clock changes at midnight) is made up at the next hour, before the date changes.
+- **A closing that was jumped over** counts the customers who really came that day. The hours that were jumped over have no customers, so they bring nothing and cost no reputation. A day without any customer leaves the reputation as it is.
+- A date that was jumped over completely still has its wage day, its repeat orders and, if they are due, its bills.
+- Food, the first day of staff, a notice and the start of a repeat order belong to a date, and are 07:00 (06:00) wherever the phone is. Deliveries on the way keep their real time of arrival.
+- Older saves open unchanged and go on from the hour they stopped at, also when the update comes during a trip.
+- A player who stays in one zone earns the same as before: 48 scripted shops are equal in every field until the clock changes. After that they differ by at most $179 after 120 days (under 0.3% of what the shop is worth), because food goes at 07:00 and no longer at 06:00 or 08:00.
+
+**Checks.** `tests/goods.test.ts`, `tests/words.test.ts`, `tests/clock.test.ts` (six pairs of zones both ways, at every hour of a week, and seven zones with summer time), `e2e/v24.mjs` (the players' story, saves from dd3f819 and ab78d05, and a traveller). Run the tests in more than one zone: `TZ=America/New_York npm test`.

@@ -28,7 +28,7 @@ The shop then works out everything that happened, hour by hour, and shows the "W
 
 - Shelves: tap a spot, pick a product (filter chips Fresh, Dairy, Pantry, Home). Buy more spots (up to 18) with "+ Shelf spot"; they work from 07:00 the next morning.
 - Orders: product cards with profit, stock, shelf life, delivery day and "Will last until"; "Repeat daily" sets up a repeat order (06:00, chosen days, skipped when cash is short).
-- Stock (back room): batches by expiry date, soonest first. The oldest is sold first.
+- Stock (back room): where every product is (on sale, in boxes, no shelf yet, starts tomorrow) with the next step as a button, and its batches by expiry date. The oldest is sold first. Rules: `docs/spec.md`, section 18.
 - Customer requests: each one shows where it stands and clears itself after a full day on the shelf.
 - Staff (Shop tab): hire Tomás (cashier), Priya (stock clerk) and Gus (cleaner). Wages go with the weekly bills; what they do also happens while you are away. Rules and balance: `docs/spec.md`, section 15.
 - Suppliers (Orders tab): Marta, Dex and Noor, each with their own prices, delivery times and way of bargaining. Crane's Market across the street (Shelves tab): compare prices. Rules and balance: `docs/spec.md`, section 16.
@@ -38,14 +38,14 @@ The shop then works out everything that happened, hour by hour, and shows the "W
 ### Other commands
 
 ```sh
-npm test        # simulation unit tests (vitest)
+npm test        # simulation unit tests (vitest); also run them with TZ=UTC, TZ=Asia/Jerusalem and TZ=America/New_York in front
 npm run build   # type-check and build for GitHub Pages (base path /supermarket-game/)
 npm run e2e     # plays the game in headless Chromium at 390x844 and saves screenshots (needs the dev server on port 5199)
 ```
 
 ### Code layout
 
-- `src/sim/`: the shop simulation as plain functions (no rendering). Seeded and deterministic. Also `timejump.ts` (skip-ahead), `hints.ts`, `requests.ts`, `expiry.ts`, `staff.ts`, `suppliers.ts` (prices, bargaining, short deliveries), `rival.ts` (Crane's Market).
+- `src/sim/`: the shop simulation as plain functions (no rendering). Seeded and deterministic. Also `timejump.ts` (skip-ahead), `clock.ts` (every calendar date once), `goods.ts` (where each product is), `hints.ts`, `requests.ts`, `expiry.ts`, `staff.ts`, `suppliers.ts` (prices, bargaining, short deliveries), `rival.ts` (Crane's Market).
 - `src/scene/view.ts`: the painted shop (picture, stock layers, people, chips, time of day). `src/scene/layout.ts`: the geometry (shelf regions, paths). `?debug=spots` draws it. `src/art/`: the painted pictures.
 - `src/main.ts`: panels, HUD, receipts, saving.
 - `tests/`: simulation tests. `e2e/play.mjs`: scripted playthrough.
