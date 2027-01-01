@@ -105,7 +105,7 @@ describe('18 products', () => {
     const s = newGame(6, t);
     s.cash = 5000;
     s.plan[8] = 'chicken'; s.shelves[8] = 'chicken';
-    s.lots.push({ pid: 'chicken', qty: 40, arrive: t, exp: t + 3 * 24 * HOUR_MS, boxed: false, unitCost: 4.2, orderId: 0 });
+    s.lots.push({ pid: 'chicken', qty: 400, arrive: t, exp: t + 3 * 24 * HOUR_MS, boxed: false, unitCost: 4.2, orderId: 0 });
     advance(s, t + 5 * 24 * HOUR_MS, 'away');
     expect(s.report!.expired.some((e) => e.pid === 'chicken')).toBe(true);
   });

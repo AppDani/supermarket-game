@@ -42,11 +42,11 @@ describe('tonight and the closing', () => {
     expect([...seen].sort()).toEqual(['asked', 'boxes', 'cashier', 'clean', 'dirty', 'empty', 'fair', 'full', 'garbage', 'pricey']);
   });
   it('a day without customers, a new night and the time after the closing', () => {
-    const s = newGame(3, at(4, 9)); s.opened = true; expect(tonight(s, at(4, 9)).state).toBe('nobody'); expect(judgeDay(s, at(4, 21))).toBeNull();
-    advance(s, at(4, 20, 30), 'present'); expect(tonight(s, at(4, 20, 30)).state).toBe('open');
-    advance(s, at(4, 22, 30), 'present'); expect(tonight(s, at(4, 22, 30)).state).toBe('done');
-    advance(s, at(5, 0, 30), 'present'); expect(tonight(s, at(5, 0, 30)).state).not.toBe('open');
-    advance(s, at(5, 2), 'present'); expect(tonight(s, at(5, 2)).state).toBe('nobody');
+    const s = newGame(3, at(4, 9)); s.opened = true; expect(tonight(s).state).toBe('nobody'); expect(judgeDay(s, at(4, 21))).toBeNull();
+    advance(s, at(4, 20, 30), 'present'); expect(tonight(s).state).toBe('open');
+    advance(s, at(4, 22, 30), 'present'); expect(tonight(s).state).toBe('done');
+    advance(s, at(5, 0, 30), 'present'); expect(tonight(s).state).not.toBe('open');
+    advance(s, at(5, 2), 'present'); expect(tonight(s).state).toBe('nobody');
   });
   it('a young day says so', () => {
     const s = played(1); s.today.customers = EARLY - 1; const v = tonightView(s, at(5, 9)); expect(v).toMatchObject({ early: true }); s.today.customers = EARLY; expect(tonightView(s, at(5, 9))).toMatchObject({ early: false });

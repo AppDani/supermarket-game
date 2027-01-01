@@ -4,6 +4,7 @@
 import {
   CLOSE_HOUR, DAY_MS, HOUR_MS, MOOD_GOOD, MOOD_START, MOOD_VERY_LOW, NOTICE_AFTER, NOTICE_DAYS, OPEN_HOUR, PRIYA_DAY_BEFORE, REHIRE_DAYS, STAFF, STAFF_BY_ID, dayWage,
 } from './data';
+import { atHour, dateNo, morningDay, openingAfter } from './clock';
 import { moveRep } from './reputation';
 import { hash, mulberry32 } from './rng';
 import type { DayStats, GameState, MoodCause, Report, StaffAsk, StaffDone, StaffId, StaffMember } from './types';
@@ -17,14 +18,6 @@ const weekday = (ts: number) => WEEKDAYS[new Date(ts).getDay()];
 
 export const emptyDone = (): StaffDone => ({ days: 0, came: 0, customers: 0, sales: 0, unpacked: 0, saved: 0, cleaned: 0, bags: 0 });
 
-/** The next 07:00 strictly after `ts`, plus `days`. */
-function morning(ts: number, days = 0): number {
-  const d = new Date(ts);
-  d.setHours(OPEN_HOUR, 0, 0, 0);
-  if (d.getTime() <= ts) d.setDate(d.getDate() + 1);
-  d.setDate(d.getDate() + days);
-  return d.getTime();
-}
 const isOpen = (ts: number) => { const h = new Date(ts).getHours(); return h >= OPEN_HOUR && h < CLOSE_HOUR; };
 
 // ---------- who is here ----------
@@ -49,14 +42,17 @@ export function hireBlock(s: GameState, now: number, id: StaffId): string | null
   return null;
 }
 
+/** "today", "tomorrow", or after a long flight west the day's name */
+export const startDay = (day: number, now: number) => { const n = day - dateNo(now); return n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `on ${weekday(atHour(day, 12))}`; };
+
 export function hire(s: GameState, now: number, id: StaffId): Result {
   const why = hireBlock(s, now, id);
   if (why) return no(why);
-  const from = morning(now);
-  (s.staff ??= []).push({ id, from, owed: 0, due: 0, days: 0, mood: MOOD_START, why: [], low: 0, done: emptyDone() });
+  const fromDay = openingAfter(s, now), from = atHour(fromDay, OPEN_HOUR);
+  (s.staff ??= []).push({ id, from, fromDay, owed: 0, due: 0, days: 0, mood: MOOD_START, why: [], low: 0, done: emptyDone() });
   s.staff.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
   if (s.staffLeft) delete s.staffLeft[id];
-  return { ok: true, msg: `${STAFF_BY_ID[id].name} starts ${new Date(from).getDate() === new Date(now).getDate() ? 'today' : 'tomorrow'} at 07:00.` };
+  return { ok: true, msg: `${STAFF_BY_ID[id].name} starts ${startDay(fromDay, now)} at 07:00.` };
 }
 const ORDER = STAFF.map((r) => r.id);
 
@@ -196,7 +192,7 @@ export function staffEvening(s: GameState, R: Report | null, t: number, T: DaySt
     } else feel(m, 'steady', 2, t);
     m.low = m.mood < MOOD_VERY_LOW ? m.low + 1 : 0;
     if (m.low >= NOTICE_AFTER && m.notice === undefined) {
-      m.notice = morning(t, NOTICE_DAYS);
+      m.noticeDay = dateNo(t) + 1 + NOTICE_DAYS; m.notice = atHour(m.noticeDay, OPEN_HOUR);
       if (R) (R.staffNews ??= []).push(`${STAFF_BY_ID[m.id].name} gave notice on ${weekday(t)}. Last day: ${weekday(m.notice - DAY_MS)}.`);
     }
   }
@@ -295,14 +291,10 @@ export function answerAsk(s: GameState, askId: number, idx: number, now: number)
 
 // ---------- money, for the screens ----------
 
-/** How many days this person will be owed on the morning of `billTs` (the day that starts then is paid a week later). */
-export function daysOwedBy(m: StaffMember, nextHour: number, billTs: number): number {
-  let n = m.owed;
-  const d = new Date(Math.max(nextHour, m.from));
-  d.setMinutes(0, 0, 0);
-  if (d.getHours() !== OPEN_HOUR || d.getTime() < Math.max(nextHour, m.from)) { const t = morning(d.getTime() - 1); d.setTime(t); }
-  while (d.getTime() < billTs && (m.notice === undefined || d.getTime() < m.notice)) { n++; d.setDate(d.getDate() + 1); }
-  return n;
+/** How many days this person will be owed on the morning of `billDay` (the day that starts then is paid a week later). `next`: the date of the next opening. */
+export function daysOwedBy(m: StaffMember, next: number, billDay: number): number {
+  const first = Math.max(next, m.fromDay ?? morningDay(m.from)), end = Math.min(billDay, m.notice === undefined ? Infinity : m.noticeDay ?? morningDay(m.notice));
+  return m.owed + Math.max(0, end - first);
 }
 export const wagesPerDay = (s: GameState, now: number) => (s.staff ?? []).filter((m) => m.from <= now).reduce((a, m) => a + aDay(m), 0);
 

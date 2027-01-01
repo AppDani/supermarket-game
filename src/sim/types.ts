@@ -3,7 +3,8 @@ export interface Lot {
   pid: string;
   qty: number;
   arrive: number;
-  exp: number | null;
+  exp: number | null; // 07:00 of the day it is thrown out
+  expDay?: number; // that day as a calendar date (clock.ts); saves from before have only the time
   boxed: boolean; // delivered but not unpacked yet: cannot be sold
   unitCost: number;
   orderId: number;
@@ -32,8 +33,8 @@ export interface StandingFields { qty: number; days: number[]; paused: boolean; 
 export interface StandingOrder extends StandingFields {
   id: number;
   pid: string;
-  from: number; // first 06:00 run this order may take part in
-  pending?: { from: number; cancel?: boolean } & Omit<StandingFields, 'supplier'> & { supplier?: SupplierId }; // a change that starts at that 06:00 run
+  from: number; fromDay?: number; // first 06:00 run this order may take part in, and its date
+  pending?: { from: number; fromDay?: number; cancel?: boolean } & Omit<StandingFields, 'supplier'> & { supplier?: SupplierId }; // a change that starts at that 06:00 run
 }
 export interface StandingRun { ts: number; pid: string; qty: number; cost: number; ok: boolean; arriveTs?: number; supplier?: SupplierId }
 
@@ -143,7 +144,7 @@ export interface StaffDone {
 export interface MoodCause { id: string; d: number; ts: number }
 export interface StaffMember {
   id: StaffId;
-  from: number; // the 07:00 they start
+  from: number; fromDay?: number; // the 07:00 they start, and its date
   owed: number; // days worked and not paid yet
   due?: number; // the money for those days (left out: at today's wage)
   rate?: number; // an older wage for a day, until the shop is opened with the new one
@@ -151,7 +152,7 @@ export interface StaffMember {
   mood: number; // 0..100
   why: MoodCause[];
   low: number; // closings in a row with a very low mood
-  notice?: number; // gave notice: leaves at this 07:00
+  notice?: number; noticeDay?: number; // gave notice: leaves at this 07:00
   lastAsk?: number; // when they last asked something
   asked?: number; // how many questions so far (they come in turn)
   done: StaffDone; // since the last payday
@@ -180,12 +181,16 @@ export interface SupplierTie {
   deal?: Deal;
 }
 
+/** The last calendar dates (clock.ts) whose midnight, 06:00, 07:00 and closing were done. `next`: the hour the shop goes on with; another one means an older version played on. */
+export interface DoneDates { night: number; run: number; open: number; close: number; next: number }
+
 export interface GameState {
   v: 1;
   seed: number;
   startTs: number;
   skipMs: number; // hidden skip-ahead offset added to the phone's clock
   nextHour: number; // start of the next hour to simulate
+  clock?: DoneDates; // (older saves have none: it follows from the last hour)
   cash: number;
   rep: number;
   energy: number; // 0..100, up to 125 after coffee

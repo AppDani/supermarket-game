@@ -1,7 +1,8 @@
 // Saves made by the real live versions (ca7ad0e and dd3f819, played in the browser), and Priya's lower wage in them.
 import { describe, expect, it } from 'vitest';
-import { HOUR_MS, dayWage } from '../src/sim/data';
+import { HOUR_MS, OPEN_HOUR, dayWage } from '../src/sim/data';
 import { advance, boxGroups, getOrderNow, migrateSave, nextBills, orderNowFee, unpackFrom } from '../src/sim/engine';
+import { openingAfter, atHour } from '../src/sim/clock';
 import { member, newWages, owedTo, wagesPerDay } from '../src/sim/staff';
 import { tonightView } from '../src/sim/repview';
 import type { GameState } from '../src/sim/types';
@@ -24,10 +25,12 @@ describe('Priya\'s wage goes from $55 to $40 a day', () => {
   it('days worked until the new version is opened stay owed at $55, also those while the shop was away; new days cost $40', () => {
     const s = migrateSave(read('save-ca7ad0e-priya'))!, m = member(s, 'priya')!; expect(m.owed).toBe(2); expect(owedTo(m)).toBe(110);
     const mood = m.mood, calm = migrateSave(read('save-ca7ad0e-priya'))!; // (the same save with nothing ever changed)
-    advance(s, s.nextHour + 24 * HOUR_MS, 'away'); expect(m.owed).toBe(3); expect(owedTo(m)).toBe(165); expect(wagesPerDay(s, s.nextHour)).toBe(55);
+    // (until the next opening is played: how far away it is depends on the zone the save is opened in)
+    const nextDay = (x: GameState) => atHour(openingAfter(x, x.nextHour - 1), OPEN_HOUR) + HOUR_MS;
+    advance(s, nextDay(s), 'away'); expect(m.owed).toBe(3); expect(owedTo(m)).toBe(165); expect(wagesPerDay(s, s.nextHour)).toBe(55);
     newWages(s); expect(owedTo(m)).toBe(165); expect(wagesPerDay(s, s.nextHour)).toBe(dayWage('priya')); expect(dayWage('priya')).toBe(40);
-    advance(calm, calm.nextHour + 24 * HOUR_MS, 'away'); expect(m.mood).toBe(member(calm, 'priya')!.mood); expect(m.why).toEqual(member(calm, 'priya')!.why); expect(mood).toBe(73); // the mood does not know about it
-    advance(s, s.nextHour + 24 * HOUR_MS, 'present'); expect(owedTo(m)).toBe(205); expect(s.today.wages).toBe(40);
+    advance(calm, nextDay(calm), 'away'); expect(m.mood).toBe(member(calm, 'priya')!.mood); expect(m.why).toEqual(member(calm, 'priya')!.why); expect(mood).toBe(73); // the mood does not know about it
+    advance(s, nextDay(s), 'present'); expect(owedTo(m)).toBe(205); expect(s.today.wages).toBe(40);
     const bill = nextBills(s, s.nextHour - 1).wages[0]; expect(bill.amount).toBe(205 + (bill.days - 4) * 40);
   });
   it('a round trip and a second start do not change it again', () => {

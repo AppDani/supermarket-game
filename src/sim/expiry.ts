@@ -1,6 +1,7 @@
 // Shelf life made visible. Stock is kept in batches (lots) with an expiry time; the oldest batch is always sold first.
 // A batch that arrives at 07:00 and lasts N days is thrown out at 07:00 on day N, so its last selling day is the day before.
-import { DAY_MS, OPEN_HOUR, PRODUCT_BY_ID } from './data';
+import { atHour, dateNo } from './clock';
+import { OPEN_HOUR, PRODUCT_BY_ID } from './data';
 import type { GameState, Lot } from './types';
 import { calendarDaysBetween } from './timejump';
 
@@ -31,8 +32,7 @@ export function expiryWhen(now: number, exp: number): ExpiryWhen {
 export function lastsUntil(pid: string, arriveTs: number): string | null {
   const n = PRODUCT_BY_ID[pid].lasts;
   if (n === null) return null;
-  const exp = arriveTs + n * DAY_MS;
-  return `Will last until ${WEEKDAYS[new Date(lastSellingDay(exp)).getDay()]}`;
+  return `Will last until ${WEEKDAYS[new Date(atHour(dateNo(arriveTs) + n - 1, 12)).getDay()]}`;
 }
 
 export interface Batch { qty: number; exp: number | null; boxed: boolean; when?: ExpiryWhen }

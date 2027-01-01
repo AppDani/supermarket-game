@@ -111,6 +111,17 @@ for (const [W, H] of [[390, 844], [360, 800]]) {
     await x.p.evaluate(() => { __shop.state.questions = []; __shop.show('stock'); }); await x.p.waitForTimeout(400); const txt = await x.p.locator('#panel').innerText();
     check(`${W}: ${f}: Stock names the state and the step`, f.endsWith('boxes') ? /In boxes|still in boxes/.test(txt) && /Unpack/.test(txt) : /No shelf yet/.test(txt) && /Put on a shelf/.test(txt), txt); await x.p.screenshot({ path: `${out}/20-${f}-${W}.png` }); await x.ctx.close();
   }
+
+  // ---- a player who travels: the save was played in Israel until Thursday 10:00 and is opened again 4 days and 10 hours later
+  { const old = fs.readFileSync(new globalThis.URL('./fixtures/save-ab78d05-priya.json', import.meta.url), 'utf8'), was = JSON.parse(old), later = (4 * 24 + 10) * 3600e3;
+    for (const zone of ['Asia/Jerusalem', 'America/New_York', 'Asia/Tokyo']) {
+      const x = await open(old, zone, later), got = await x.p.evaluate(() => JSON.parse(JSON.stringify(__shop.state))), days = zone === 'Asia/Tokyo' ? 5 : 4; // (there it is Tuesday already, 03:10)
+      check(`${W}: opened in ${zone}: ${days} dates more, one rent, no wage day twice or lost`, got.dayNo === was.dayNo + days && got.life.bills - was.life.bills === 875 && got.staff[0].days - was.staff[0].days === 4, `${got.dayNo - was.dayNo} ${got.life.bills - was.life.bills} ${got.staff[0]?.days - was.staff[0].days}`);
+      await x.p.evaluate(() => { __shop.state.questions = []; __shop.show('stock'); }); await x.p.waitForTimeout(300); if (zone !== 'Asia/Jerusalem') await x.p.screenshot({ path: `${out}/21-travel-${zone.split('/')[1]}-${W}.png` });
+      // the same save goes on in another zone, in the same hour
+      const y = await open(JSON.stringify(got), zone === 'America/New_York' ? 'Asia/Tokyo' : 'America/New_York', 26 * 3600e3), then = await y.p.evaluate(() => JSON.parse(JSON.stringify(__shop.state)));
+      check(`${W}: and on from ${zone} to the next one: the rent does not come again`, then.life.bills === got.life.bills && then.dayNo - got.dayNo <= 2 && then.staff[0].days - got.staff[0].days <= 2, `${then.life.bills - got.life.bills} ${then.dayNo - got.dayNo} ${then.staff[0].days - got.staff[0].days}`); await y.ctx.close(); await x.ctx.close();
+    } }
   check(`${W}: no errors on the page`, errors.length === 0, errors.join(' | '));
 }
 await browser.close(); console.log(fails ? `${fails} FAILED` : 'all ok'); process.exit(fails ? 1 : 0);

@@ -5,12 +5,12 @@ import {
   CATEGORIES, CHORE_COST, CLOSE_HOUR, HOUR_WEIGHT, SHELVES_NOW, COFFEE_ENERGY, COFFEE_PRICE, ENERGY_EXTRA_MAX, ENERGY_MAX, RUSH_COST, HOUR_MS, DAY_MS, MAX_SLOTS, OPEN_HOUR, PRODUCTS, PRODUCT_BY_ID, REQUEST_ITEMS, STAFF, STAFF_BY_ID, SUPPLIERS, SUPPLIER_BY_ID, ASKS, BARGAIN_MIN, HOME_SUPPLIER, dayWage,
 } from './sim/data';
 import {
-  advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, liveStanding, standingDraft, migrateSave, morningAfter, nextRunAfter, nextSpotCost, nextStandingRun, repLine, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame, demand, onOffer,
+  advance, buySpot, cancelStanding, dismissRequest, EVERY_DAY, findStanding, liveStanding, standingDraft, migrateSave, nextRunAfter, nextSpotCost, nextStandingRun, repLine, setStanding, standingAt, standingCostPerRun, boxedStock, canServe, cleanShop, dayTotals, expectedCustomers, incomingStock, isOpenHour, localHour, newGame, demand, onOffer,
   nextBills, okStock, openingCrowd, orderQuote, overdraftDaysLeft, placeOrder, regenEnergy, rushSize, serveRush, buyCoffee, coffeesLeft, minutesUntilEnergy,
   setPlanSlot, setPrice, stockValue, takeOutGarbage, unpackFrom, boxGroups, changeShelvesNow, getOrderNow, orderNowFee, shelfChanges, traffic,
 } from './sim/engine';
 import { answer, describe } from './sim/questions';
-import { answerAsk, describeAsk, doneLine, hire, hireBlock, lastDay, letGo, member, moodWhy, moodWord, newWages, onShift, owedTo, paceWord, salesToCover, wagesPerDay } from './sim/staff';
+import { answerAsk, describeAsk, doneLine, hire, hireBlock, lastDay, letGo, member, moodWhy, moodWord, newWages, onShift, owedTo, paceWord, salesToCover, startDay, wagesPerDay } from './sim/staff';
 import { arrivesAt, askBlock, ASK_WORDS, bargain, dealToday, grossOf, listPrice, nowFee, opener, sells, settle, shortRisk, sizePct, supplierOf, tie, tieWhy, tieWord } from './sim/suppliers';
 import { compare, craneRemark, type Stand } from './sim/rival';
 import { answerLine, closingView, points, repEffect, tonightView, type RepRow } from './sim/repview';
@@ -21,6 +21,7 @@ import { productIcon } from './ui/icons';
 import { nextHint } from './sim/hints';
 import { round2 } from './sim/engine';
 import { fit, named } from './sim/words';
+import { atHour, dateNo, openingAfter } from './sim/clock';
 import { boxesWaiting, goodsList, goodsNeeding, noShelfLine, placeOf, putOnShelves, startWord, unshelved, whereNow, type GoodsRow } from './sim/goods';
 import { batchesOf, expiryBadge, lastsUntil, lifeLabel } from './sim/expiry';
 import { requestList, requestState, REQUEST_RULE, type ReqRow } from './sim/requests';
@@ -288,7 +289,7 @@ function expBadge(pid: string): string {
 }
 const repeatChip = (pid: string) => {
   const so = liveStanding(state, pid, now());
-  return so ? `<span class="chip2 rep">${REPEAT} Repeats · ${standingAt(so, nextRunAfter(now())).qty}</span>` : '';
+  return so ? `<span class="chip2 rep">${REPEAT} Repeats · ${standingAt(so, nextRunAfter(now(), state)).qty}</span>` : '';
 };
 
 function hintCard(): string {
@@ -355,7 +356,7 @@ function staffRow(): string {
 function hiredCard(m: StaffMember): string {
   const t = now(), r = STAFF_BY_ID[m.id], started = m.days > 0;
   const top = `<div class="dtop">${staffFace(m.id, 'mid')}<div class="grow"><b class="nm2">${r.name}</b><div class="sub">${r.job} · costs ${money(dayWage(m.id), 0)} a day</div>
-    ${started ? `<div class="moodl ${m.mood < 50 ? 'low' : ''}">${FACE_ICON(m.mood)}<b>${moodWord(m.mood)}</b><span>mood ${Math.round(m.mood)} of 100</span></div>` : `<div class="moodl"><b>${CLOCK} Starts ${m.from - t < 24 * HOUR_MS && new Date(m.from).getDate() === new Date(t).getDate() ? 'today' : 'tomorrow'} at 07:00</b></div>`}</div></div>`;
+    ${started ? `<div class="moodl ${m.mood < 50 ? 'low' : ''}">${FACE_ICON(m.mood)}<b>${moodWord(m.mood)}</b><span>mood ${Math.round(m.mood)} of 100</span></div>` : `<div class="moodl"><b>${CLOCK} Starts ${startDay(m.fromDay ?? dateNo(m.from), t)} at 07:00</b></div>`}</div></div>`;
   if (!started) return `<div class="card stf">${top}<div class="muted" style="margin-top:6px">Paid by days worked, with the weekly bills.</div><button class="btn ghost" data-act="letgo:${m.id}">Call it off</button></div>`;
   const bills = nextBills(state, t), owed = owedTo(m);
   let h = `<div class="card stf ${m.notice !== undefined ? 'leaving' : ''}">${top}
@@ -375,14 +376,13 @@ const lower = (t: string) => t[0].toLowerCase() + t.slice(1);
 function hireCard(id: StaffId): string {
   const t = now(), r = STAFF_BY_ID[id], block = hireBlock(state, t, id), bills = nextBills(state, t);
   const tight = !block && state.cash < r.week + bills.total;
-  const today = new Date(t).getHours() < OPEN_HOUR;
   return `<div class="card stf"><div class="dtop">${staffFace(id, 'mid')}<div class="grow"><b class="nm2">${r.name}</b><div class="sub">${r.job}</div><div class="cost"><b>${money(r.week, 0)} a week</b><span>costs ${money(dayWage(id), 0)} a day</span></div></div></div>
     <ul class="does">${r.does.map((d) => `<li>${CHECK}<span>${d}</span></li>`).join('')}</ul>
     <div class="why">${r.nature}</div>
     <div class="why pay">${TREND}<span>Earns the wage back if the shop sells about <b>${money(salesToCover(state, id), 0)} more a day</b>, or if you use the time for something better.</span></div>
     ${tight ? `<div class="why warnl">${WARN}<span>Careful: the next bills are ${money(bills.total, 0)} and you have ${money(state.cash, 0)}.</span></div>` : ''}
     ${block ? `<div class="why warnl">${WARN}<span>${block}</span></div>` : ''}
-    <button class="btn primary slim" data-act="hire:${id}" ${block ? 'disabled' : ''}>Hire ${r.name}, from ${today ? 'today' : 'tomorrow'} 07:00</button></div>`;
+    <button class="btn primary slim" data-act="hire:${id}" ${block ? 'disabled' : ''}>Hire ${r.name}, from ${startDay(openingAfter(state, t), t).replace('on ', '')} 07:00</button></div>`;
 }
 function staffPanel(): string {
   const t = now(), team = state.staff ?? [], per = wagesPerDay(state, t);
@@ -584,14 +584,13 @@ function payCard(): string {
     if (never.length) notes.push(`Not on a shelf, so it cannot be sold yet: ${someOf(never.map(nm), 3)}.`);
     if (later.length) notes.push(`On a shelf from 07:00: ${someOf(later.map(nm), 3)}.`);
     if (closed) {
-      const opens = nextOpening(t), by = coming ? coming.arriveTs : Math.max(...goods.map((l) => arrivesAt(t, sup, l.pid)));
+      const opens = atHour(openingAfter(state, t), OPEN_HOUR), by = coming ? coming.arriveTs : Math.max(...goods.map((l) => arrivesAt(t, sup, l.pid)));
       notes.push(`The shop is closed: nothing sells before 07:00.${by <= opens ? ' The normal delivery is there by then, without a fee.' : ''}`);
     }
   }
   return `<div class="card confirm ovl paycard" role="dialog" aria-label="${title}"><b>${title}</b>${lines.join('')}${notes.map(say).join('')}<div class="sub">You have ${money(state.cash)}.</div>
     <div class="two"><button class="btn primary" data-act="paynow">Pay ${money(pay, pay % 1 ? 2 : 0)}</button><button class="btn ghost" data-act="payno">${no}</button></div></div>`;
 }
-const nextOpening = (t: number) => { const d = new Date(t); if (d.getHours() >= OPEN_HOUR) d.setDate(d.getDate() + 1); return d.setHours(OPEN_HOUR, 0, 0, 0); };
 
 function pickCard(p: (typeof PRODUCTS)[number], slot: number): string {
   const at = state.plan.indexOf(p.id);
@@ -712,8 +711,8 @@ function standingEditor(pid: string): string {
   const p = PRODUCT_BY_ID[pid];
   const so = findStanding(state, pid);
   const t = now();
-  const from = nextRunAfter(t);
-  const d = soDraft?.pid === pid ? soDraft : { ...standingDraft(so, t), pid };
+  const from = nextRunAfter(t, state);
+  const d = soDraft?.pid === pid ? soDraft : { ...standingDraft(so, t, state), pid };
   const { qty, days, paused, supplier: sup } = d, x = SUPPLIER_BY_ID[sup];
   const arrive = arrivesAt(from, sup, pid);
   const names = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -738,16 +737,16 @@ function standingEditor(pid: string): string {
 }
 
 function standingSection(): string {
-  const list = (state.standing ?? []).filter((o) => !standingAt(o, nextRunAfter(now())).cancelled);
+  const list = (state.standing ?? []).filter((o) => !standingAt(o, nextRunAfter(now(), state)).cancelled);
   const t = now();
   if (!list.length && !(state.standingLog ?? []).length) return '';
   let perDay = 0;
   let h = `<h2 class="sec">${REPEAT} Repeat orders</h2>`;
   for (const o of list) {
-    const eff = standingAt(o, nextRunAfter(t));
+    const eff = standingAt(o, nextRunAfter(t, state));
     const cost = standingCostPerRun(o.pid, eff.qty, eff.supplier);
     perDay += (cost * eff.days.length) / 7;
-    const nr = nextStandingRun(o, t);
+    const nr = nextStandingRun(o, t, state);
     const dnames = eff.days.length === 7 ? 'Every day' : [1, 2, 3, 4, 5, 6, 0].filter((d) => eff.days.includes(d)).map((d) => ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][d]).join(' ');
     h += `<div class="card srow ${eff.paused ? 'paused' : ''}"><button class="sinfo" data-act="soedit:${o.pid}" aria-label="Edit repeat order for ${PRODUCT_BY_ID[o.pid].name}">
       ${productIcon(o.pid)}<div class="grow"><b>${PRODUCT_BY_ID[o.pid].name} ×${eff.qty}</b><div class="sub">${dnames} · ${SUPPLIER_BY_ID[eff.supplier].name}</div>
@@ -1254,7 +1253,7 @@ document.addEventListener('click', (ev) => {
     }
     // standing orders
     case 'soedit': {
-      soEdit = a; soDraft = { pid: a, ...standingDraft(findStanding(state, a), t) };
+      soEdit = a; soDraft = { pid: a, ...standingDraft(findStanding(state, a), t, state) };
       if (!liveStanding(state, a, t) && sells(supplier, a)) soDraft.supplier = supplier; // a new one starts with the supplier you are looking at
       tab = 'orders'; collapsed = false; toTop = true; break;
     }
@@ -1270,7 +1269,7 @@ document.addEventListener('click', (ev) => {
     case 'soclose': soEdit = null; soDraft = null; break;
     case 'sopause': {
       const so = findStanding(state, a);
-      if (so) { const eff = standingAt(so, nextRunAfter(t)); msg = setStanding(state, t, a, { paused: !eff.paused }).msg; }
+      if (so) { const eff = standingAt(so, nextRunAfter(t, state)); msg = setStanding(state, t, a, { paused: !eff.paused }).msg; }
       break;
     }
     case 'reportStock': overlay = 'none'; pendingReport = null; tab = 'stock'; collapsed = false; resetViews(); toTop = true; break;

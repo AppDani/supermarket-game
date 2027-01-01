@@ -2,9 +2,10 @@
 import {
   AWAY_PEAK_FACTOR, CLOSE_HOUR, DAY_MS, ELECTRICITY, ENERGY_MAX, ENERGY_PER_HOUR, ENERGY_EXTRA_MAX, MIN_PER_ENERGY, CHORE_COST, UNPACK_TWO, UNPACK_MORE, SHELVES_NOW, RUSH_COST, COFFEE_PRICE, COFFEE_ENERGY, COFFEE_PER_DAY, GOOD_DAY_CUSTOMERS,
   HOUR_MS, HOUR_WEIGHT, OPENING_CROWD, OPEN_HOUR, OVERDRAFT_DAYS, OVERDRAFT_RATE, PEAK_HOURS, PRODUCTS, STARTER_PRODUCTS,
-  PRODUCT_BY_ID, RENT, REQUEST_ITEMS, HOME_SUPPLIER, SUPPLIER_BY_ID, SERVED_FACTOR, SHELF_CAP, START_CASH, START_SLOTS, MAX_SLOTS, SPOT_COSTS,
+  PRODUCT_BY_ID, RENT, REQUEST_ITEMS, HOME_SUPPLIER, SUPPLIER_BY_ID, SERVED_FACTOR, SHELF_CAP, START_CASH, START_SLOTS, MAX_SLOTS, SPOT_COSTS, STANDING_HOUR,
   BARE_LOST, BARE_UNITS, CASHIER_PEAK, CASHIER_REP, CLEAN_DRAW, CLEAN_PER_HOUR, FRONTING, MOST_LOST, STAFF_BY_ID,
 } from './data';
+import { anchor, atHour, dateNo, doneDates, openingNow } from './clock';
 import { hash, mulberry32, normal } from './rng';
 import { credit, daysOwedBy, oldWages, onShift, owedBy, pace, staffAsks, staffEvening, staffMorning } from './staff';
 import { whereNow } from './goods';
@@ -46,14 +47,13 @@ const emptyDay = (): DayStats => ({
 export function newGame(seed: number, nowTs: number): GameState {
   const prices: Record<string, number> = {};
   const lots: Lot[] = [];
-  const day7 = new Date(nowTs);
-  day7.setHours(OPEN_HOUR, 0, 0, 0);
+  const day = dateNo(nowTs);
   for (const p of PRODUCTS) prices[p.id] = p.usual;
   for (const p of STARTER_PRODUCTS) {
     // Starter stock: about a day and a half of a good day, already on site and unpacked.
     lots.push({
-      pid: p.id, qty: Math.ceil(p.goodDay * 1.5), arrive: day7.getTime(),
-      exp: p.lasts ? day7.getTime() + p.lasts * DAY_MS : null, boxed: false, unitCost: p.cost, orderId: 0,
+      pid: p.id, qty: Math.ceil(p.goodDay * 1.5), arrive: atHour(day, OPEN_HOUR),
+      ...spoils(p.id, day), boxed: false, unitCost: p.cost, orderId: 0,
     });
   }
   const shelves: (string | null)[] = STARTER_PRODUCTS.map((p) => p.id);
@@ -70,6 +70,9 @@ export function newGame(seed: number, nowTs: number): GameState {
 }
 
 // ---------- stock helpers ----------
+
+/** Food dated like the morning of `day` is thrown out at 07:00 when its days are over, also when the clock changed in between. */
+const spoils = (pid: string, day: number): Pick<Lot, 'exp' | 'expDay'> => { const n = PRODUCT_BY_ID[pid].lasts; return n ? { exp: atHour(day + n, OPEN_HOUR), expDay: day + n } : { exp: null }; };
 
 export function okStock(s: GameState, pid: string): number {
   let n = 0;
@@ -345,20 +348,15 @@ export function stepHour(s: GameState, presence: Presence): void {
 
   if (R) R.hours++;
 
-  // New day: interest, roll stats.
-  if (h === 0) {
-    s.dayNo++;
-    s.life.days++;
-    if (s.cash < 0) {
-      const interest = round2(-s.cash * OVERDRAFT_RATE);
-      s.cash -= interest;
-      s.today.interest += interest;
-      s.life.interest += interest;
-      if (R) R.interest += interest;
-    }
-    s.days.push({ ...s.today, dayNo: s.dayNo - 1, ts: t - DAY_MS });
-    if (s.days.length > 21) s.days.shift();
-    s.today = emptyDay();
+  // A new date: what the clock jumped over on the dates before is made up first, then midnight.
+  const day = dateNo(t), done = (s.clock = { ...doneDates(s) });
+  anchor(s);
+  while (done.night < day) {
+    const d = done.night;
+    if (done.run < d) repeatOrders(s, R, d);
+    if (done.open < d) openDay(s, R, d);
+    if (done.close < d) closing(s, R, d);
+    midnight(s, R, d + 1);
   }
 
   // Deliveries arrive (boxed until you unpack them).
@@ -383,23 +381,8 @@ export function stepHour(s: GameState, presence: Presence): void {
   }
   s.lots = keep;
 
-  if (h === STANDING_HOUR) runStandingOrders(s, R, t);
-
-  if (h === OPEN_HOUR) {
-    s.shelves = [...s.plan];
-    s.servedHours = {};
-    // Weekly bills.
-    const payday = s.dayNo > 0 && s.dayNo % 7 === 0;
-    if (payday) {
-      for (const [name, amount] of [['Rent', RENT], ['Electricity', ELECTRICITY]] as const) {
-        s.cash -= amount;
-        s.today.bills += amount;
-        s.life.bills += amount;
-        if (R) R.bills.push({ name, amount, ts: t });
-      }
-    }
-    staffMorning(s, R, t, payday);
-  }
+  if (h >= STANDING_HOUR && done.run < day) repeatOrders(s, R, day);
+  if (h >= OPEN_HOUR && done.open < day) openDay(s, R, day);
   staffAsks(s, R, t);
   unpackByStaff(s, R, t);
 
@@ -431,14 +414,8 @@ export function stepHour(s: GameState, presence: Presence): void {
 
   trackRequests(s, R, t, shelfSold);
 
-  // Shop closes: questions nobody answered are dropped and go into the report.
-  if (h === CLOSE_HOUR - 1) {
-    if (R) R.questionsLeft += s.questions.length; else s.leftoverQuestions = (s.leftoverQuestions ?? 0) + s.questions.length;
-    s.questions = [];
-  }
-
-  // Close of day: reputation.
-  if (h === CLOSE_HOUR) { closeDay(s, R, t); staffEvening(s, R, t, s.today); suppliersEvening(s, t); }
+  if (h === CLOSE_HOUR - 1) dropQuestions(s, R);
+  if (h >= CLOSE_HOUR && done.close < day) closing(s, R, day);
 
   // Money state.
   if (s.cash < 0) {
@@ -450,12 +427,64 @@ export function stepHour(s: GameState, presence: Presence): void {
   }
 
   regenEnergy(s, t + HOUR_MS);
-  s.nextHour = t + HOUR_MS;
+  s.nextHour = done.next = t + HOUR_MS;
   if (R) {
     R.toTs = t + HOUR_MS;
     R.cashEnd = s.cash;
     R.repEnd = s.rep;
   }
+}
+
+// ----- once for every calendar date (clock.ts). Each is dated at its own hour of that date, also when it is made up later. -----
+
+/** Midnight: interest, and the figures of the day before are put away. */
+function midnight(s: GameState, R: Report | null, day: number) {
+  s.clock!.night = day;
+  s.dayNo++;
+  s.life.days++;
+  if (s.cash < 0) {
+    const interest = round2(-s.cash * OVERDRAFT_RATE);
+    s.cash -= interest;
+    s.today.interest += interest;
+    s.life.interest += interest;
+    if (R) R.interest += interest;
+  }
+  s.days.push({ ...s.today, dayNo: s.dayNo - 1, ts: atHour(day - 1, 0) });
+  if (s.days.length > 21) s.days.shift();
+  s.today = emptyDay();
+}
+/** 06:00 */
+function repeatOrders(s: GameState, R: Report | null, day: number) { s.clock!.run = day; runStandingOrders(s, R, atHour(day, STANDING_HOUR)); }
+/** 07:00: the shelves as planned, the weekly bills, and the staff. */
+function openDay(s: GameState, R: Report | null, day: number) {
+  s.clock!.open = day;
+  const t = atHour(day, OPEN_HOUR), payday = s.dayNo > 0 && s.dayNo % 7 === 0;
+  s.shelves = [...s.plan];
+  s.servedHours = {};
+  if (payday) {
+    for (const [name, amount] of [['Rent', RENT], ['Electricity', ELECTRICITY]] as const) {
+      s.cash -= amount;
+      s.today.bills += amount;
+      s.life.bills += amount;
+      if (R) R.bills.push({ name, amount, ts: t });
+    }
+  }
+  staffMorning(s, R, t, payday);
+}
+/**
+ * Closing: the day is judged with the customers who came. When the clock jumped over it, that happens at the next hour, before midnight: the hours that
+ * were jumped over had no customers, so they bring nothing and cost nothing. Without any customer the reputation stays as it is.
+ */
+function closing(s: GameState, R: Report | null, day: number) {
+  s.clock!.close = day;
+  const t = atHour(day, CLOSE_HOUR);
+  dropQuestions(s, R);
+  closeDay(s, R, t); staffEvening(s, R, t, s.today); suppliersEvening(s, t);
+}
+/** Questions nobody answered go into the report. */
+function dropQuestions(s: GameState, R: Report | null) {
+  if (R) R.questionsLeft += s.questions.length; else s.leftoverQuestions = (s.leftoverQuestions ?? 0) + s.questions.length;
+  s.questions = [];
 }
 
 /** The goods of an order come in, in boxes or already on the shelves. What is missing is paid back at once. */
@@ -468,9 +497,8 @@ function deliver(s: GameState, o: Order, dated: number, boxed: boolean): Short |
     s.life.ordered = round2(s.life.ordered - short.refund);
   }
   for (const l of cameIn(o)) {
-    const p = PRODUCT_BY_ID[l.pid];
     s.lots.push({
-      pid: l.pid, qty: l.qty, arrive: o.arriveTs, exp: p.lasts ? dated + p.lasts * DAY_MS : null,
+      pid: l.pid, qty: l.qty, arrive: o.arriveTs, ...spoils(l.pid, dateNo(dated)),
       boxed, unitCost: l.unitCost, orderId: o.id, ...(o.supplier ? { supplier: o.supplier } : {}),
     });
   }
@@ -570,11 +598,11 @@ function closeDay(s: GameState, R: Report | null, t: number) {
 }
 
 /** The closing the "tonight" list is about: still to come today, already done, or nobody has come in yet. */
-export function tonight(s: GameState, now: number): { state: 'done' | 'nobody' } | ({ state: 'open'; customers: number } & NonNullable<ReturnType<typeof judgeDay>>) {
-  const h = localHour(s.nextHour); // (the last hour that has not been played yet: until midnight has, `today` is still yesterday)
-  if (h > CLOSE_HOUR) return { state: 'done' };
-  const end = new Date(now); end.setHours(CLOSE_HOUR, 0, 0, 0);
-  const j = h === 0 ? null : judgeDay(s, end.getTime());
+export function tonight(s: GameState): { state: 'done' | 'nobody' } | ({ state: 'open'; customers: number } & NonNullable<ReturnType<typeof judgeDay>>) {
+  const c = doneDates(s);
+  if (dateNo(s.nextHour) > c.night) return { state: 'nobody' }; // (until the hour of midnight is played, `today` is still yesterday)
+  if (c.close >= c.night) return { state: 'done' };
+  const j = judgeDay(s, atHour(c.night, CLOSE_HOUR));
   return j ? { state: 'open', customers: s.today.customers, ...j } : { state: 'nobody' };
 }
 
@@ -660,7 +688,7 @@ export function shelfChanges(s: GameState, now: number): { list: ShelfChange[]; 
     const from = s.shelves[i] ?? null, to = s.plan[i], isNew = i >= s.shelves.length;
     if (isNew || from !== to) list.push({ slot: i, from, to, isNew });
   }
-  return { list, sells: s.plan.some((p) => p && !s.shelves.includes(p)), soon: s.nextHour <= now && localHour(s.nextHour) === OPEN_HOUR };
+  return { list, sells: s.plan.some((p) => p && !s.shelves.includes(p)), soon: openingNow(s, now) };
 }
 /** Pay to have every waiting change now, new spots included. Only while the shop is open: closed, nothing sells before 07:00 anyway. */
 export function changeShelvesNow(s: GameState, now: number): ActionResult {
@@ -693,6 +721,7 @@ export function migrateSave(raw: unknown): GameState | null {
   s.lots = s.lots.filter((l) => PRODUCT_BY_ID[l.pid]);
   if (s.energyScale !== 100) { s.energy = (Number.isFinite(s.energy) ? s.energy : 10) * 10; s.energyScale = 100; } // old saves held 0..10
   s.energy = Math.max(0, Math.min(ENERGY_EXTRA_MAX, s.energy));
+  if (s.clock && ![s.clock.night, s.clock.run, s.clock.open, s.clock.close, s.clock.next].every(Number.isFinite)) delete s.clock;
   s.requests ??= {};
   s.standing ??= [];
   s.nextStandingId ??= 1 + Math.max(0, ...s.standing.map((o) => o.id));
@@ -705,16 +734,14 @@ export function migrateSave(raw: unknown): GameState | null {
 
 // ---------- standing orders ----------
 
-export const STANDING_HOUR = 6;
 export const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
-const sixAm = (d: Date) => { d.setHours(STANDING_HOUR, 0, 0, 0); return d.getTime(); };
+const runAt = (day: number) => atHour(day, STANDING_HOUR);
 
-/** The first 06:00 run strictly after `now`: changes made now start there. */
-export function nextRunAfter(now: number): number {
-  const d = new Date(now);
-  let t = sixAm(d);
-  if (t <= now) { d.setDate(d.getDate() + 1); t = sixAm(d); }
-  return t;
+/** The first 06:00 run strictly after `now`: changes made now start there. (With the shop: not on a date whose run is done, after a flight west.) */
+export function nextRunAfter(now: number, s?: GameState): number {
+  let day = dateNo(now);
+  if (s) day = Math.max(day, doneDates(s).run + 1);
+  return runAt(day) <= now ? runAt(day + 1) : runAt(day);
 }
 
 /** The settings a standing order has at the run at `runTs` (a pending change applies from its start). */
@@ -725,13 +752,13 @@ export function standingAt(so: StandingOrder, runTs: number): StandingFields & {
 }
 
 /** Next run that will actually place an order, or null when paused, cancelled or no days chosen. */
-export function nextStandingRun(so: StandingOrder, now: number): number | null {
-  let t = nextRunAfter(now - 1); // a run exactly at `now` has not been simulated yet
+export function nextStandingRun(so: StandingOrder, now: number, s?: GameState): number | null {
+  let t = nextRunAfter(now - 1, s); // a run exactly at `now` has not been simulated yet
   for (let i = 0; i < 15; i++) {
     const f = standingAt(so, t);
     if (f.cancelled) return null;
     if (t >= so.from && !f.paused && f.days.includes(new Date(t).getDay()) && f.qty > 0) return t;
-    const d = new Date(t); d.setDate(d.getDate() + 1); t = sixAm(d);
+    t = runAt(dateNo(t) + 1);
   }
   return null;
 }
@@ -743,12 +770,12 @@ export function findStanding(s: GameState, pid: string): StandingOrder | undefin
 /** The order as the player should see it: a cancel that starts at the next run already counts as gone. */
 export function liveStanding(s: GameState, pid: string, now: number): StandingOrder | undefined {
   const so = findStanding(s, pid);
-  return so && !standingAt(so, nextRunAfter(now)).cancelled ? so : undefined;
+  return so && !standingAt(so, nextRunAfter(now, s)).cancelled ? so : undefined;
 }
 
 /** What the editor starts from: the order's settings at the next run (paused stays paused), or defaults for a new one. */
-export function standingDraft(so: StandingOrder | undefined, now: number): StandingFields {
-  const eff = so ? standingAt(so, nextRunAfter(now)) : null;
+export function standingDraft(so: StandingOrder | undefined, now: number, s?: GameState): StandingFields {
+  const eff = so ? standingAt(so, nextRunAfter(now, s)) : null;
   return { qty: eff?.qty ?? 10, days: eff ? [...eff.days] : [...EVERY_DAY], paused: eff && !eff.cancelled ? eff.paused : false, supplier: eff?.supplier ?? HOME_SUPPLIER };
 }
 
@@ -757,18 +784,18 @@ export function setStanding(s: GameState, now: number, pid: string, patch: Parti
   if (!PRODUCT_BY_ID[pid]) return fail('Unknown product.');
   if (patch.supplier && !sells(patch.supplier, pid)) return fail(`${SUPPLIER_BY_ID[patch.supplier].name} does not sell ${PRODUCT_BY_ID[pid].name.toLowerCase()}.`);
   s.standing ??= [];
-  const from = nextRunAfter(now);
+  const from = nextRunAfter(now, s), fromDay = dateNo(from);
   let so = findStanding(s, pid);
   if (!so) {
     const qty = Math.max(1, Math.min(500, Math.round(patch.qty ?? 10)));
-    so = { id: (s.nextStandingId ??= 1), pid, supplier: patch.supplier ?? HOME_SUPPLIER, qty, days: [...(patch.days ?? EVERY_DAY)].sort(), paused: !!patch.paused, from };
+    so = { id: (s.nextStandingId ??= 1), pid, supplier: patch.supplier ?? HOME_SUPPLIER, qty, days: [...(patch.days ?? EVERY_DAY)].sort(), paused: !!patch.paused, from, fromDay };
     s.nextStandingId = so.id + 1;
     s.standing.push(so);
     return { ok: true, msg: `Repeat order set: ${qty} ${PRODUCT_BY_ID[pid].name}. First run ${runWord(now, from)} 06:00.` };
   }
   const cur = so.pending && so.pending.from === from ? so.pending : { ...standingAt(so, from), from };
   const next = {
-    from, cancel: false,
+    from, fromDay, cancel: false,
     qty: Math.max(1, Math.min(500, Math.round(patch.qty ?? cur.qty))),
     days: [...(patch.days ?? cur.days)].sort(), paused: patch.paused ?? cur.paused, supplier: patch.supplier ?? cur.supplier ?? supplierOf(so),
   };
@@ -780,9 +807,9 @@ export function setStanding(s: GameState, now: number, pid: string, patch: Parti
 export function cancelStanding(s: GameState, now: number, pid: string): ActionResult {
   const so = findStanding(s, pid);
   if (!so) return fail('No repeat order for this product.');
-  const from = nextRunAfter(now);
+  const from = nextRunAfter(now, s), fromDay = dateNo(from);
   if (from <= so.from) s.standing = (s.standing ?? []).filter((o) => o !== so); // never ran: just remove it
-  else so.pending = { ...standingAt(so, from), from, cancel: true };
+  else so.pending = { ...standingAt(so, from), from, fromDay, cancel: true };
   return { ok: true, msg: 'Repeat order cancelled.' };
 }
 
@@ -979,15 +1006,13 @@ export function dayTotals(s: GameState): { sales: number; profit: number; waste:
 }
 
 export function nextBills(s: GameState, now: number): { inDays: number; total: number; fixed: number; wages: { id: StaffId; name: string; days: number; amount: number }[] } {
-  // Bills hit at 07:00 on the morning when the day counter is a multiple of 7.
-  const morning = new Date(now);
-  morning.setHours(OPEN_HOUR, 0, 0, 0);
-  let k = (7 - (s.dayNo % 7)) % 7;
-  if (k === 0 && (s.dayNo === 0 || now >= morning.getTime())) k = 7;
-  morning.setDate(morning.getDate() + k);
+  // Bills hit at 07:00 on the morning when the day counter is a multiple of 7. The counter belongs to the date of the last midnight.
+  const c = doneDates(s), count = (d: number) => s.dayNo + d - c.night;
+  let day = c.open + 1;
+  while (count(day) <= 0 || count(day) % 7 !== 0 || atHour(day, OPEN_HOUR) <= now) day++;
   const fixed = RENT + ELECTRICITY;
-  const wages = (s.staff ?? []).map((m) => { const days = daysOwedBy(m, s.nextHour, morning.getTime()); return { id: m.id, name: STAFF_BY_ID[m.id].name, days, amount: owedBy(m, days) }; }).filter((w) => w.days > 0);
-  return { inDays: Math.max(0, Math.ceil((morning.getTime() - now) / DAY_MS)), total: round2(fixed + wages.reduce((a, w) => a + w.amount, 0)), fixed, wages };
+  const wages = (s.staff ?? []).map((m) => { const days = daysOwedBy(m, c.open + 1, day); return { id: m.id, name: STAFF_BY_ID[m.id].name, days, amount: owedBy(m, days) }; }).filter((w) => w.days > 0);
+  return { inDays: Math.max(0, Math.ceil((atHour(day, OPEN_HOUR) - now) / DAY_MS)), total: round2(fixed + wages.reduce((a, w) => a + w.amount, 0)), fixed, wages };
 }
 
 export function overdraftDaysLeft(s: GameState, now: number): number | null {

@@ -53,7 +53,7 @@ export function answerLine(a: RepAnswer): string {
 export type TonightView = { state: 'done' | 'nobody' } | { state: 'open'; customers: number; early: boolean; from: number; to: number; d: number; rows: RepRow[]; note: string };
 /** "If you closed now": every point of the day, what it is about, and what to do where a point is lost or missed. */
 export function tonightView(s: GameState, now: number): TonightView {
-  const j = tonight(s, now);
+  const j = tonight(s);
   if (j.state !== 'open') return j;
   const { why } = j, T = s.today, rows: RepRow[] = [], early = T.customers < EARLY;
   const on = s.shelves.filter((p): p is string => !!p), people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;

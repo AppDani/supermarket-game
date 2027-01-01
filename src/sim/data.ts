@@ -84,6 +84,7 @@ export const CRANE = {
 export const HIDDEN_MARGIN = 0.04; // a difference this small nobody notices
 
 export const OPEN_HOUR = 7;
+export const STANDING_HOUR = 6; // repeat orders are placed
 export const CLOSE_HOUR = 21; // shop is open for hours 7..20, closed from 21:00
 export const START_CASH = 3000;
 export const START_SLOTS = 10; // shelf spots at the start (old 8-spot saves get 10 for free)

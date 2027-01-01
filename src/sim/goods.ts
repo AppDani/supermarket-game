@@ -1,10 +1,10 @@
 // "Where are my goods": what stands between a product in stock and the customers, and the next step. Pure, no DOM.
 // A product can be sold when it is unpacked AND has a shelf. Everything the screens say about that comes from here.
-import { OPEN_HOUR, PRODUCTS } from './data';
+import { openingAfter } from './clock';
+import { PRODUCTS } from './data';
 import { boxedStock, boxGroups, type BoxGroup, isOpenHour, okStock, shelfChanges } from './engine';
 import { expiryBadge, type ExpiryBadge } from './expiry';
-import { member } from './staff';
-import { calendarDaysBetween } from './timejump';
+import { member, startDay } from './staff';
 import { fit, named } from './words';
 import type { GameState } from './types';
 
@@ -20,9 +20,7 @@ export const unshelved = (s: GameState, pids: string[]) => [...new Set(pids)].fi
 /** When a change to the shelves starts: "tomorrow at 07:00", "today at 07:00", or "right away" in the hour they are going up. */
 export function startWord(s: GameState, now: number): string {
   if (shelfChanges(s, now).soon) return 'right away';
-  const d = new Date(now); d.setHours(OPEN_HOUR, 0, 0, 0);
-  if (d.getTime() <= now) d.setDate(d.getDate() + 1);
-  return `${calendarDaysBetween(now, d.getTime()) <= 0 ? 'today' : 'tomorrow'} at 07:00`;
+  return `${startDay(openingAfter(s, now), now)} at 07:00`;
 }
 
 /** Priya opens the boxes herself: nothing for the player to do. */
