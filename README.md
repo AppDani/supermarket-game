@@ -32,6 +32,7 @@ The shop then works out everything that happened, hour by hour, and shows the "W
 - Customer requests: each one shows where it stands and clears itself after a full day on the shelf.
 - Staff (Shop tab): hire Tomás (cashier), Priya (stock clerk) and Gus (cleaner). Wages go with the weekly bills; what they do also happens while you are away. Rules and balance: `docs/spec.md`, section 15.
 - Suppliers (Orders tab): Marta, Dex and Noor, each with their own prices, delivery times and way of bargaining. Crane's Market across the street (Shelves tab): compare prices. Rules and balance: `docs/spec.md`, section 16.
+- Unpack everything from one supplier with one tap. "Get it now" for a fee, for orders and for changes to the shelves. The star at the top opens "Your reputation". Rules and balance: `docs/spec.md`, section 17.
 - "Do this now" hint on the main screen.
 
 ### Other commands

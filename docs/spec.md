@@ -63,7 +63,7 @@ You open a tiny neighborhood market with little cash and nobody to help. **(you)
 
 **Working alone**
 - At the start you do everything yourself, from the finances to cleaning and taking out the garbage. **(you)**
-- Physical work uses energy. You hold up to 100 points and regain 1 every 9 minutes of game time (also while the phone is away). Regain only happens below 100. Cleaning, garbage and unpacking cost 10 each; serving a short rush of customers costs 20. When energy is too low the button says how many minutes until there is enough.
+- Physical work uses energy. You hold up to 100 points and regain 1 every 9 minutes of game time (also while the phone is away). Regain only happens below 100. Cleaning and garbage cost 10 each, unpacking 10 to 25 (section 17); serving a short rush of customers costs 20. When energy is too low the button says how many minutes until there is enough.
 - Coffee: the coffee corner sells a coffee for $4. It gives +25 energy and can lift energy above 100, up to a maximum of 125. At most 4 coffees per shop day. It needs the cash (no overdraft) and uses no energy. The energy pill reads N/100, and N/125 while above 100.
 - Old saves hold energy as 0 to 10; they are multiplied by 10 when loaded (marked by `energyScale: 100`).
 - Thinking is free: prices, orders, shelves, reports and customer questions never use energy. That is why there is always something to do.
@@ -250,7 +250,7 @@ Drawing only (`src/sim`, saves and art unchanged). People going the same way kee
 | Who | Job | Wage | What the wage buys |
 |---|---|---|---|
 | Tomás, friendly, good with regulars, a bit slow | Cashier | $420 a week, $60 a day | Serves the busy hours, also while you are away (`CASHIER_PEAK` 1.25: 0.88 with nobody at the till, about 1.5 when you serve the line yourself). Regulars like the shop a little more: reputation +0.5 a day (not on a day when most of what customers wanted was missing). |
-| Priya, fast, organised, hates waste | Stock clerk | $385 a week, $55 a day | Unpacks deliveries as they arrive. Puts the oldest food in front: food on its last day sells 30% faster. Warns about food close to its date in the "Do this now" hint. |
+| Priya, fast, organised, hates waste | Stock clerk | $280 a week, $40 a day (until 2027-01-01: $385, $55) | Unpacks deliveries as they arrive. Puts the oldest food in front: food on its last day sells 30% faster. Warns about food close to its date in the "Do this now" hint. |
 | Gus, calm, steady, has seen many shops come and go | Cleaner | $245 a week, $35 a day | Takes away 10 points of dirt and of garbage per open hour. A shop that is clean all day draws 6% more people. |
 
 Nobody orders, sets prices or plans shelves: those stay the player's job.
@@ -283,10 +283,10 @@ The card says the reason in words ("Food was thrown away on Thursday."). Under 2
 
 | | Nobody | Tomás | Priya | Gus | All three |
 |---|---|---|---|---|---|
-| Player looks in 4 times a day | $24,997 | +$1,354 | +$1,071 | +$218 | +$2,862 |
-| Player looks in twice a day | $20,764 | +$2,185 | +$924 | +$151 | +$3,657 |
+| Player looks in 4 times a day | $26,049 | +$1,146 | +$290 | +$288 | +$2,132 |
+| Player looks in twice a day | $21,657 | +$1,975 | +$101 | +$627 | +$2,971 |
 
-The first wage is affordable on day 5. Tomás is ahead for good from day 6, Priya from about day 15, Gus from day 18 to 24. In a weak shop, all three hired on day 3 lead to the overdraft around day 22; the same shop with nobody never gets there.
+These are the numbers with unpacking together (section 17), which makes Priya's job smaller: at her old wage of $385 she lost $269 and $473, so she now costs $280. The first wage is affordable on day 5. Tomás is ahead for good from day 10, Priya from day 21 to 30, Gus from day 14 to 16. In a weak shop, all three hired on day 3 lead to the overdraft around day 22; the same shop with nobody never gets there.
 
 **In the picture.** Employees come in from the street at opening and walk out at closing. Tomás takes the till; the owner then stands in the coffee corner, starts chores from there and helps next to Tomás at a rush. Gus walks a cleaning round with stops and now and then takes a bag out. Priya fetches a box from outside for each delivery and brings it to a shelf; she always carries a box in her pictures, so she stands by the shelves between trips. They follow the customers' rules: walk, keep a gap, one person per stand. Drawing only: the scene never feeds back into the sim.
 
@@ -338,18 +338,18 @@ An order goes to one supplier; each has its own basket. Every batch in stock kno
 | The same, and chooses its prices product by product | +13.3% | +12.6% |
 | The same mix, but asks Noor for 12% every day | +0.3% | +0.2% |
 
-By repeat order alone (no discounts at all), against only Marta: only Dex +4.3% / +1.2%, Noor for fresh food and Marta for the rest +1.8% / +2.7%, Noor for fresh food and Dex for the rest +5.8% / +4.9%. Dex was first planned 18% cheaper for everything; then Dex alone beat every mix (+14 to 16% by repeat order), so fresh food is only 3% cheaper.
+By repeat order alone (no discounts at all), against only Marta: only Dex +4.3% / +3.1%, Noor for fresh food and Marta for the rest +1.8% / +2.8%, Noor for fresh food and Dex for the rest +5.1% / +4.6%. Dex was first planned 18% cheaper for everything; then Dex alone beat every mix (+14 to 16% by repeat order), so fresh food is only 3% cheaper.
 
 Noor sells ten products. A shop with only those ten earns 3.0% less (4 visits) or 0.3% more (2 visits) with her than with Marta, and 12 to 15% more when it bargains with her.
 
 | Prices, against always the usual price | By hand, 4 / 2 visits | Repeat orders, 4 / 2 visits |
 |---|---|---|
-| Chooses product by product | +3.6% / +4.4% | +2.0% / +2.5% |
-| Matches Crane on everything | +0.9% / +1.0% | -0.7% / -0.7% |
-| 5% under Crane on everything | +1.0% / +1.4% | -2.4% / -2.6% |
-| 15% under Crane on everything | -9.1% / -8.4% | -19.8% (one shop of six goes into the red) / -20.3% |
+| Chooses product by product | +3.6% / +4.4% | +2.1% / +2.4% |
+| Matches Crane on everything | +0.9% / +1.0% | -0.5% / -0.5% |
+| 5% under Crane on everything | +1.0% / +1.4% | -1.7% / -2.9% (one shop of six is below $0 for some hours on the day of the bills) |
+| 15% under Crane on everything | -9.1% / -8.4% | -18.2% / -18.9% |
 
-A player who buys only from Marta by repeat order and never bargains ends 2.0% (4 visits) and 1.8% (2 visits) below what the same player had before this step ($24,997 and $20,764). Hires still pay back as in section 15 (+$1,310 / +$1,150 / +$297 / all three +$2,963 with 4 visits), and three wages in the first week of a weak shop still lead to the overdraft around day 22.
+When this step was built, a player who buys only from Marta by repeat order and never bargains ended 2.0% (4 visits) and 1.8% (2 visits) below what the same player had before it. Hires still pay back (section 15), and three wages in the first week of a weak shop still lead to the overdraft around day 22.
 
 **Art.** Four portraits of 256 px (40 KB in all, `scripts/still-art.mjs <name> face`), each loaded when a screen shows it. Nobody new walks around the shop.
 
@@ -361,3 +361,36 @@ A player who buys only from Marta by repeat order and never bargains ends 2.0% (
 - Order cards: "$0.28 dearer" or "$0.86 cheaper" (than normal), "+$0.82 profit", and the arrival as "Fri 07:00" with the full sentence as its label. One line each at 360 px.
 - One name everywhere the player reads it: repeat orders.
 - `e2e/v22.mjs` checks all of this, the opacity on every frame for 400 ms after a tap, and takes the shots.
+
+## 17. Unpack together, get it now, your reputation
+
+**Unpacking together (the owner, 2027-01-01).** Deliveries in boxes are grouped by supplier: one row, one tap, everything from that supplier. 10 energy for one delivery, 20 for two, 25 for three or more (`unpackCost`). The row says how many deliveries, what is inside, what was missing and the energy. With too little energy nothing is unpacked. The hint, the request list and the reputation panel use the same action; a tap on the boxes in the picture opens that row. The number on the Shop tab counts rows, not deliveries.
+
+**Get it now, for a fee (the owner, 2027-01-01).** Shop money only, never real money. The fee is 30% of the list price of the goods, at least $15 (`NOW_PCT`, `NOW_MIN`, `nowFee`).
+- **A new order.** Beside "Pay", a quieter "Get it now" with the price and the fee apart. The goods are here at once, unpacked, at every supplier and every hour. Food is dated like that morning's delivery (after 21:00: the next morning's), so it never lasts longer than a normal one.
+- **An order on the way.** The fee alone. A single run of a repeat order too; repeat orders never rush by themselves.
+- Volume and bargained discounts count for the goods, never for the fee. The cash has to cover goods and fee, as for any order.
+- Dex can come short with the same risk, goods and refund as without the fee. The fee counts only what came (but at least $15). The step before paying says so, and names goods that are on no shelf.
+- **Shelves.** "Change the shelves now" for $25 (`SHELVES_NOW`) applies every waiting change, new spots included. Waiting for 07:00 stays free. What waits is always named. The button is there only while the shop is open and when something new would go on sale: not for products that only move or come off, not for an empty new spot, and not between 07:00 and 08:00, when the changes are going up anyway. A product without stock is named before paying.
+- **A sold-out shelf** says "Sold out" on its tile and offers "Get more now": it opens Orders at that product with about what the rest of the day sells in the basket, or goes to the order on the way. It never buys.
+- One step to confirm before every fee. For 450 ms after it opens, and after paying, no tap counts.
+- The fee is a cost of that day, and one line in the next report, "Paid for getting things at once".
+
+| 40 days, best way of each kind (`tests/atonce.test.ts`, 4 seeds) | Plans ahead | Always rushes | Plans, and rushes what sold out |
+|---|---|---|---|
+| 4 visits a day | $35,042 | $24,015 (-31%) | $35,106 (+0.2%) |
+| 2 visits a day | $28,593 | $20,479 (-28%) | $29,357 (+2.7%) |
+| 1 visit, at 20:00 | $22,393 | $18,863 (-16%) | $24,287 (+8.5%) |
+
+At the first guess of 25%, always rushing was only 7% worse for one visit at 20:00, so it became 30%. Getting a sold-out best seller for the rest of a good day pays in 90% of 72 cases (six products, 09:00, 12:00 and 15:00), $12 on average. No loop earns money: 400 random orders with discounts and short deliveries always leave the shop poorer by at least the fee.
+
+**Your reputation.** The star at the top is a button. Its panel (a view in the Shop tab, like Staff) shows:
+- the value, and what it does to the number of customers (`repDraw`, the rule in `traffic`);
+- "If you closed now": shelves, prices, floor, garbage, boxes, requests and Tomás with their points, and where a point is lost or missed what to do, with a button. Before 15 customers it says that the shelves and prices are too early to judge;
+- the last closing, line by line, and the answers to customers and staff since then.
+
+The closing and "If you closed now" are one function (`judgeDay`), so they cannot disagree. The closing saves its list (`repLast`), the answers go to `repSince`. Older saves have neither: the panel says the first list comes after the next closing. The rules for reputation did not change. Raised and lowered differ by sign and arrow; nothing there is red.
+
+**Saves.** All new fields are optional. Priya in an older save: days worked until the shop is opened with the new version, also those while it was away, stay owed at $55; from then on a day costs $40. Her mood does not change.
+
+**Checks.** `tests/atonce.test.ts`, `tests/repview.test.ts`, `tests/oldsaves.test.ts` (saves played on the live versions ca7ad0e and dd3f819, `e2e/fixtures/`), `e2e/v23.mjs` (all of it on the screen, and shots).
