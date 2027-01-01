@@ -47,7 +47,7 @@ You open a tiny neighborhood market with little cash and nobody to help. **(you)
 
 **Shelves**
 - You start with 10 shelf spots (two of them empty) and can buy more, up to 18. Each night you decide what goes on the shelves for tomorrow. **(you)** If you skip a night, the last plan stays.
-- Extra shelf spots **(you, 2026-12-30)**: eight purchases, in order: $450, $700, $1,000, $1,400, $1,900, $2,500, $3,200, $4,000 (first guess, to tune). A new spot works from the next 07:00. You can only buy one with cash you have: it never takes you below $0. Old saves with 8 spots get 10 for free.
+- Extra shelf spots **(you, 2026-12-30)**: eight purchases, in order: $250, $400, $550, $700, $900, $1,100, $1,300, $1,500 (2026-12-30: made cheaper; each step is at most $200 more than the one before). A new spot works from the next 07:00. You can only buy one with cash you have: it never takes you below $0. Old saves with 8 spots get 10 for free.
 - Shelves refill from your back room while it has stock. Nothing is ordered for you. **(you)**
 
 **Orders**

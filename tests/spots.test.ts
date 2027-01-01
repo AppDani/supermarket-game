@@ -16,7 +16,7 @@ describe('shelf spots', () => {
     expect(s.shelves.slice(8)).toEqual([null, null]);
   });
   it('prices climb in the agreed steps and stop at 18 spots', () => {
-    expect(SPOT_COSTS).toEqual([450, 700, 1000, 1400, 1900, 2500, 3200, 4000]);
+    expect(SPOT_COSTS).toEqual([250, 400, 550, 700, 900, 1100, 1300, 1500]);
     const s = newGame(1, T0);
     s.cash = 100000;
     const paid: number[] = [];
@@ -37,10 +37,10 @@ describe('shelf spots', () => {
   });
   it('cannot be bought without the cash, and never takes cash below zero', () => {
     const s = newGame(1, T0);
-    s.cash = 449.99;
+    s.cash = 249.99;
     expect(buySpot(s).ok).toBe(false);
-    expect(s.cash).toBe(449.99);
-    s.cash = 450;
+    expect(s.cash).toBe(249.99);
+    s.cash = 250;
     expect(buySpot(s).ok).toBe(true);
     expect(s.cash).toBe(0);
     s.cash = -20;
@@ -127,7 +127,7 @@ describe('save migration', () => {
     expect(s.plan.slice(0, 8)).toEqual(old.plan);
     expect(s.plan.slice(8)).toEqual([null, null]);
     for (const p of PRODUCTS) expect(s.prices[p.id]).toBe(p.id === 'bread' ? 2.9 : p.usual);
-    expect(nextSpotCost(s)).toBe(450);
+    expect(nextSpotCost(s)).toBe(250);
     // and it still plays
     advance(s, T0 + 48 * HOUR_MS, 'away');
     expect(Number.isFinite(s.cash)).toBe(true);
