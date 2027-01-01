@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HOUR_MS, PRODUCT_BY_ID } from '../src/sim/data';
 import {
   advance, cancelStanding, EVERY_DAY, findStanding, migrateSave, newGame, nextRunAfter, nextStandingRun, setStanding,
-  standingCostPerRun, unpackOrder,
+  standingCostPerRun, unpackFrom,
 } from '../src/sim/engine';
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min, 0, 0).getTime();
@@ -96,7 +96,7 @@ describe('standing orders', () => {
     expect(snacks.arriveTs).toBe(at(2027, 1, 7, 7));
     advance(s, at(2027, 1, 5, 8), 'away');
     expect(s.lots.some((l) => l.boxed && l.pid === 'bread')).toBe(true); // still has to be unpacked
-    expect(unpackOrder(s, at(2027, 1, 5, 8), bread.id).ok).toBe(true);
+    expect(unpackFrom(s, at(2027, 1, 5, 8), 'hillside').ok).toBe(true);
   });
   it('costs the normal price with no bulk discount, and the report says what it spent', () => {
     const s = game(5000);

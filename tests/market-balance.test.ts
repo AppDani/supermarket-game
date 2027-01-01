@@ -67,7 +67,7 @@ describe('suppliers and Crane over 40 days', () => {
         const go = table(`${name}, ${how}`, { ...st, ...x });
         const stay = go('usual prices', {}), choose = go('chooses product by product', { pricing: choosing }, 'usual prices');
         const match = go('matches Crane on everything', { pricing: (s, p) => cranePrice(s, p) }, 'usual prices');
-        const under = go('5% under Crane on everything', { pricing: (s, p) => cranePrice(s, p) * 0.95 }, 'usual prices');
+        const under = go('5% under Crane on everything', { pricing: (s, p) => cranePrice(s, p) * 0.95 }, 'usual prices', how === 'repeat orders'); // (can dip below $0 for some hours on the day of the bills)
         const war = go('15% under Crane on everything', { pricing: (s, p) => cranePrice(s, p) * 0.85 }, 'usual prices', true); // (this one can end in the red)
         expect(choose).toBeGreaterThan(stay);
         for (const v of [match, under, war]) expect(choose / v).toBeGreaterThan(1.015);

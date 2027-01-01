@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DAY_MS, HOUR_MS, PRODUCT_BY_ID } from '../src/sim/data';
-import { advance, migrateSave, newGame, okStock, placeOrder, unpackOrder } from '../src/sim/engine';
+import { advance, migrateSave, newGame, okStock, placeOrder, unpackFrom } from '../src/sim/engine';
 import { batchesOf, expiringSoon, expiryBadge, expiryWhen, lastsUntil, lifeLabel, lastSellingDay } from '../src/sim/expiry';
 import { nextHint } from '../src/sim/hints';
 
@@ -108,7 +108,7 @@ describe('thrown-away cost in the report', () => {
     placeOrder(s, at(2027, 1, 4, 14), [{ pid: 'chicken', qty: 10 }]);
     advance(s, at(2027, 1, 12, 7), 'away');
     expect(s.report!.expired.some((x) => x.pid === 'chicken' && x.qty === 10)).toBe(true);
-    expect(unpackOrder).toBeDefined();
+    expect(unpackFrom).toBeDefined();
   });
 });
 

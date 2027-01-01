@@ -57,6 +57,7 @@ export interface DayStats {
   wages?: number; // wages of the days worked (counted on the day itself, paid with the weekly bills)
   angry?: number; // customers sent away annoyed by an answer
   extra?: number; // small expenses (what you agreed to buy for an employee)
+  fees?: number; // paid for getting things at once
   interest: number;
   priceWeighted: number; // sum of sales * (price/usual) for fairness
   soldOut: { pid: string; at: number }[];
@@ -66,6 +67,11 @@ export interface SoldOut { pid: string; at: number }
 
 /** What moves the reputation at closing time. */
 export type RepCause = 'empty' | 'full' | 'pricey' | 'fair' | 'dirty' | 'clean' | 'garbage' | 'boxes' | 'asked' | 'cashier';
+/** What one closing did to the reputation, point by point. */
+export interface RepClosing { ts: number; why: Partial<Record<RepCause, number>>; from: number; to: number }
+/** An answer that moved the reputation. `item`: the product or the person it was about. */
+export type RepAnswerKind = 'fresh' | 'stale' | 'honest' | 'fairprice' | 'highprice' | 'discount' | 'request' | 'sentaway' | 'staff';
+export interface RepAnswer { k: RepAnswerKind; d: number; ts: number; item?: string }
 export interface Report {
   fromTs: number;
   toTs: number;
@@ -99,6 +105,7 @@ export interface Report {
   repWhy?: Partial<Record<RepCause, number>>; // points by reason, summed over those closings
   short?: ({ orderId: number; ts: number; supplier: SupplierId } & Short)[]; // deliveries that came incomplete
   bargained?: number; // saved by bargaining on orders placed since the last report
+  fees?: number; // paid for getting things at once since the last report
   crane?: Record<string, number>; // by product: about how much went to Crane's Market because of the price
   boxedHours: number; // hours in which a delivery was sitting unpacked
   notes: string[];
@@ -115,6 +122,7 @@ export interface LifeStats {
   bills: number;
   interest: number;
   wages?: number; // wages paid
+  fees?: number; // paid for getting things at once
   ordered: number;
   days: number;
 }
@@ -137,6 +145,8 @@ export interface StaffMember {
   id: StaffId;
   from: number; // the 07:00 they start
   owed: number; // days worked and not paid yet
+  due?: number; // the money for those days (left out: at today's wage)
+  rate?: number; // an older wage for a day, until the shop is opened with the new one
   days: number; // days worked in all
   mood: number; // 0..100
   why: MoodCause[];
@@ -210,6 +220,9 @@ export interface GameState {
   nextAskId?: number;
   ties?: Partial<Record<SupplierId, SupplierTie>>; // how it goes with each supplier (old saves have none: everybody starts neutral)
   bargained?: number; // saved by bargaining since the last report
+  fees?: number; // paid for getting things at once since the last report
+  repLast?: RepClosing; // the last closing that moved the reputation (older saves have none)
+  repSince?: RepAnswer[]; // answers that moved it since then, newest first
   overdraftSince: number | null;
   bankrupt: null | { ts: number; reasons: string[] };
   today: DayStats;

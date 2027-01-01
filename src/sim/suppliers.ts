@@ -1,7 +1,7 @@
 // The three suppliers: Marta (Hillside Wholesale), Dex (Dockside Discount), Noor (Greenway Farms). Plain functions, no DOM, no wall clock.
 // Prices, arrival times, how it goes with each of them, bargaining, and what came short. Everything random is seeded.
 import {
-  ASKS, BARGAIN_MIN, DAY_MS, HOME_SUPPLIER, OPEN_HOUR, PRODUCT_BY_ID, QUALITY_DRAW, QUALITY_PRICE, REL_START, SHORT_CHANCE, SHORT_FREE_PCT, SHORT_MAX, SHORT_MIN, SHORT_PER_PCT,
+  ASKS, BARGAIN_MIN, DAY_MS, HOME_SUPPLIER, NOW_MIN, NOW_PCT, OPEN_HOUR, PRODUCT_BY_ID, QUALITY_DRAW, QUALITY_PRICE, REL_START, SHORT_CHANCE, SHORT_FREE_PCT, SHORT_MAX, SHORT_MIN, SHORT_PER_PCT,
   SUPPLIERS, SUPPLIER_BY_ID,
 } from './data';
 import { hash, mulberry32 } from './rng';
@@ -92,6 +92,9 @@ const sizeOf = (gross: number) => Math.max(0, Math.min(1, (gross - BARGAIN_MIN) 
 /** The volume discount from the price list for an order of this size. */
 export const sizePct = (sup: SupplierId, gross: number) => SUPPLIER_BY_ID[sup].tiers.find((d) => gross >= d.min)?.pct ?? 0;
 export const grossOf = (sup: SupplierId, lines: Line[]) => cents(lines.reduce((a, l) => a + l.qty * listPrice(sup, l.pid), 0));
+
+/** What it costs to have these goods at once: a part of their list price, whatever the discount, and at least NOW_MIN. */
+export const nowFee = (sup: SupplierId, lines: Line[]) => { const g = grossOf(sup, lines); return g > 0 ? Math.max(NOW_MIN, cents((g * NOW_PCT) / 100)) : 0; };
 
 /** Why you cannot ask now, or null. */
 export function askBlock(s: GameState, sup: SupplierId, gross: number): 'small' | 'spent' | null {

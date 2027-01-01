@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DAY_MS, HOUR_MS, PRODUCTS, PRODUCT_BY_ID, STARTER_PRODUCTS } from '../src/sim/data';
 import {
-  advance, newGame, okStock, openingCrowd, orderQuote, placeOrder, serveRush, unpackOrder, setPlanSlot, hourStart,
+  advance, newGame, okStock, openingCrowd, orderQuote, placeOrder, serveRush, unpackFrom, setPlanSlot, hourStart,
 } from '../src/sim/engine';
 
 const at = (y: number, m: number, d: number, h = 0) => new Date(y, m - 1, d, h, 0, 0, 0).getTime();
@@ -19,7 +19,7 @@ describe('good day numbers', () => {
         s.rep = 50; s.dirt = 0; s.garbage = 0; s.energy = 100; // hold the shop at a "good day" level
         const h = new Date(ts).getHours();
         if (h === 7) {
-          for (const o of s.orders) if (o.arrived) unpackOrder(s, ts, o.id);
+          unpackFrom(s, ts, 'hillside');
           s.energy = 100;
         }
         if (h === 21) {
@@ -71,7 +71,7 @@ describe('stock', () => {
     advance(s, at(2027, 1, 5, 8), 'away');
     expect(okStock(s, 'bread')).toBeLessThan(before + 50); // boxed, not sellable yet
     expect(s.lots.some((l) => l.boxed && l.pid === 'bread')).toBe(true);
-    expect(unpackOrder(s, at(2027, 1, 5, 8), s.orders[0].id).ok).toBe(true);
+    expect(unpackFrom(s, at(2027, 1, 5, 8), 'hillside').ok).toBe(true);
     expect(s.lots.some((l) => l.boxed && l.pid === 'bread')).toBe(false);
   });
   it('prices customers see change what they buy', () => {

@@ -1,7 +1,7 @@
 // Vic Crane, Crane's Market: his prices, what the comparison does to the sales, and what the report says about it.
 import { describe, expect, it } from 'vitest';
 import { DAY_MS, PRODUCTS, PRODUCT_BY_ID } from '../src/sim/data';
-import { advance, demand, migrateSave, newGame, placeOrder, setPrice, unpackOrder } from '../src/sim/engine';
+import { advance, demand, migrateSave, newGame, placeOrder, setPrice, unpackFrom } from '../src/sim/engine';
 import { compare, craneChanged, cranePrice, cranePull, craneRemark } from '../src/sim/rival';
 import type { GameState } from '../src/sim/types';
 
@@ -55,7 +55,7 @@ describe('customers compare', () => {
   it('the report counts about how much went to him, by product, and a lower price makes it less', () => {
     const run = (price: number) => {
       const s = game(8); s.plan = s.plan.map((_, i) => (i === 0 ? 'milk' : null)); s.shelves = [...s.plan]; s.lots = [];
-      placeOrder(s, at(4, 10), [{ pid: 'milk', qty: 800 }]); advance(s, at(5, 8), 'away'); unpackOrder(s, at(5, 8), 1); s.report = null;
+      placeOrder(s, at(4, 10), [{ pid: 'milk', qty: 800 }]); advance(s, at(5, 8), 'away'); unpackFrom(s, at(5, 8), 'hillside'); s.report = null;
       setPrice(s, 'milk', price); advance(s, at(5, 8) + DAY_MS, 'away'); return s.report!;
     };
     const s0 = game(8), c = cranePrice(s0, 'milk', 1);

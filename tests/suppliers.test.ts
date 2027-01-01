@@ -1,7 +1,7 @@
 // Three suppliers: prices, arrival times, quality, short deliveries, repeat orders, bargaining, and saves from before they existed.
 import { describe, expect, it } from 'vitest';
 import { HOUR_MS, PRODUCTS, PRODUCT_BY_ID, SUPPLIERS } from '../src/sim/data';
-import { advance, demand, findStanding, migrateSave, newGame, okStock, onOffer, orderQuote, placeOrder, setStanding, standingAt, standingCostPerRun, unpackOrder } from '../src/sim/engine';
+import { advance, demand, findStanding, migrateSave, newGame, okStock, onOffer, orderQuote, placeOrder, setStanding, standingAt, standingCostPerRun, unpackFrom } from '../src/sim/engine';
 import { arrivesAt, askBlock, bargain, dealPct, dealToday, LINES, listPrice, sells, settle, shortRisk, tie, tieWhy, tieWord } from '../src/sim/suppliers';
 import type { GameState, SupplierId } from '../src/sim/types';
 
@@ -52,9 +52,9 @@ describe('quality', () => {
   it('the oldest batch is sold first, whoever it came from, and each batch keeps its supplier', () => {
     const s = game(3); s.lots = s.lots.filter((l) => l.pid !== 'eggs');
     placeOrder(s, MON_10, [{ pid: 'eggs', qty: 40 }]);
-    advance(s, at(5, 9), 'present'); unpackOrder(s, at(5, 9), 1);
+    advance(s, at(5, 9), 'present'); unpackFrom(s, at(5, 9), 'hillside');
     placeOrder(s, at(5, 9), [{ pid: 'eggs', qty: 40 }], { supplier: 'greenway' });
-    advance(s, at(6, 8), 'present'); unpackOrder(s, at(6, 8), 2);
+    advance(s, at(6, 8), 'present'); unpackFrom(s, at(6, 8), 'greenway');
     const left = () => ({ marta: s.lots.filter((l) => l.pid === 'eggs' && !l.supplier).reduce((a, l) => a + l.qty, 0), noor: s.lots.filter((l) => l.pid === 'eggs' && l.supplier === 'greenway').reduce((a, l) => a + l.qty, 0) });
     expect(onOffer(s, 'eggs')).toBe('hillside');
     let hers = 0;

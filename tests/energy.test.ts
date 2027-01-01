@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COFFEE_PER_DAY, COFFEE_PRICE, DAY_MS, ENERGY_EXTRA_MAX, ENERGY_MAX } from '../src/sim/data';
 import {
-  advance, buyCoffee, cleanShop, coffeesLeft, migrateSave, minutesUntilEnergy, newGame, openingCrowd, regenEnergy, serveRush, takeOutGarbage, unpackOrder,
+  advance, buyCoffee, cleanShop, coffeesLeft, migrateSave, minutesUntilEnergy, newGame, openingCrowd, regenEnergy, serveRush, takeOutGarbage, unpackFrom,
 } from '../src/sim/engine';
 
 const MIN = 60000;
@@ -65,7 +65,7 @@ describe('what work costs', () => {
   });
   it('unpacking costs 10 and nothing else costs energy', () => {
     const s = newGame(1, NOON); s.energy = 9;
-    expect(unpackOrder(s, NOON, 999).ok).toBe(false); // nothing to unpack, no energy used
+    expect(unpackFrom(s, NOON, 'hillside').ok).toBe(false); // nothing to unpack, no energy used
     expect(s.energy).toBeCloseTo(9, 6);
   });
 });

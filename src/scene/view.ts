@@ -142,7 +142,7 @@ export class ShopView {
   selected = -1;
   frames = 0; maxFrameMs = 0;
 
-  constructor(host: HTMLElement, private onSpot: (i: number) => void) {
+  constructor(host: HTMLElement, private onSpot: (i: number) => void, private onBox: () => void = () => {}) {
     this.host = host;
     host.innerHTML = '';
     host.classList.add('stagehost');
@@ -368,7 +368,7 @@ export class ShopView {
     }, { passive: false });
   }
 
-  /** A tap on the picture. Returns true when it hit a shelf spot. */
+  /** A tap on the picture. Returns true when it hit a shelf spot or a box. */
   private tap(cx: number, cy: number): boolean {
     const r = this.host.getBoundingClientRect();
     const [ax, ay] = toArt(this.geo, cx - r.left, cy - r.top);
@@ -379,6 +379,8 @@ export class ShopView {
       const d = Math.min(dist([ax, ay], sp.chip), dist([ax, ay], centroid(sp.quads))) * s - (inside ? 22 : 0);
       if (d < bd) { bd = d; best = i; }
     }
+    // the boxes stand on the floor beside the shelves: a tap on one goes to unpacking
+    for (let i = 0; i < Math.min(BOXES.length, this.lastOpts?.boxes ?? 0); i++) if (Math.abs(ax - BOXES[i][0]) < Math.max(18, 24 / s) && Math.abs(ay - BOXES[i][1] + 11) < Math.max(14, 24 / s)) { this.onBox(); return true; }
     if (best >= 0 && bd < 40) { this.onSpot(best); return true; }
     return false;
   }

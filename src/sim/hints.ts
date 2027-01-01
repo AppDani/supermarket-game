@@ -1,6 +1,6 @@
 // "What to do now": one obvious next step for the main screen. Pure, no DOM.
-import { CHORE_COST, CLOSE_HOUR, OPEN_HOUR, PRODUCT_BY_ID, RUSH_COST, STAFF_BY_ID } from './data';
-import { boxedStock, canServe, incomingStock, isOpenHour, okStock, traffic } from './engine';
+import { CHORE_COST, CLOSE_HOUR, OPEN_HOUR, PRODUCT_BY_ID, RUSH_COST, STAFF_BY_ID, SUPPLIER_BY_ID } from './data';
+import { boxedStock, boxGroups, canServe, incomingStock, isOpenHour, okStock, traffic } from './engine';
 import { batchesOf, expiringSoon } from './expiry';
 import { lastDay, member } from './staff';
 import type { GameState } from './types';
@@ -41,10 +41,11 @@ export function nextHint(s: GameState, now: number): Hint {
   if (!s.opened) return { id: 'open', text: 'Name your shop and open the doors.' };
   if (open && s.questions.length) return { id: 'question', text: 'A customer is waiting. Pick an answer below.' };
   const here = (id: 'priya' | 'gus') => { const m = member(s, id); return !!m && m.from <= now; }; // they do these jobs themselves: no need to send the player
-  const boxes = [...new Set(s.lots.filter((l) => l.boxed).map((l) => l.orderId))];
-  if (boxes.length && !here('priya')) {
-    const names = s.lots.filter((l) => l.orderId === boxes[0] && l.boxed).map((l) => PRODUCT_BY_ID[l.pid].name).join(', ');
-    return { id: 'unpack', text: `A delivery is sitting in boxes (${names}). Unpack it so it can be sold.`, cta: { label: 'Unpack it', act: `unpack:${boxes[0]}` } };
+  const box = boxGroups(s)[0];
+  if (box && !here('priya')) {
+    const names = box.goods.map((l) => PRODUCT_BY_ID[l.pid].name).join(', '), n = box.orders.length, who = SUPPLIER_BY_ID[box.supplier].person;
+    return n === 1 ? { id: 'unpack', text: `A delivery is sitting in boxes (${names}). Unpack it so it can be sold.`, cta: { label: 'Unpack it', act: `unpack:${box.supplier}` } }
+      : { id: 'unpack', text: `${n} deliveries from ${who} are sitting in boxes (${names}). Unpack them together.`, cta: { label: 'Unpack them', act: `unpack:${box.supplier}` } };
   }
   const skipped = s.standingLog?.[0];
   if (skipped && !skipped.ok && now - skipped.ts < 30 * 3600_000) {
@@ -63,6 +64,7 @@ export function nextHint(s: GameState, now: number): Hint {
   if (open && canServe(s, now) && s.energy >= RUSH_COST) return { id: 'serve', text: 'A queue is forming. Serve it yourself to sell more.', cta: { label: 'Serve the queue', act: 'serve' } };
   const onShelf = s.shelves.filter((p): p is string => !!p);
   const low = onShelf.find((pid) => okStock(s, pid) < PRODUCT_BY_ID[pid].goodDay * 0.3 && incomingStock(s, pid) + boxedStock(s, pid) === 0);
+  if (low && open && okStock(s, low) === 0) return { id: 'order', text: `${PRODUCT_BY_ID[low].name} is sold out and nothing is on the way.`, cta: { label: 'Get more', act: `getmore:${low}` } };
   if (low) return { id: 'order', text: `${PRODUCT_BY_ID[low].name} is running low and nothing is on the way.`, cta: { label: 'Order more', act: 'tab:orders' } };
   const leaving = s.staff?.find((m) => m.notice !== undefined);
   if (leaving) return { id: 'notice', text: `${STAFF_BY_ID[leaving.id].name} gave notice. Last day: ${lastDay(leaving)}.`, cta: { label: 'See staff', act: 'staff' } };

@@ -97,7 +97,7 @@ describe('what to do now', () => {
     s.lots.push({ pid: 'milk', qty: 10, unitCost: 1.3, arrive: noon, exp: null, boxed: true, orderId: 5 } as any);
     const h = nextHint(s, noon);
     expect(h.id).toBe('unpack');
-    expect(h.cta!.act).toBe('unpack:5');
+    expect(h.cta!.act).toBe('unpack:hillside');
   });
   const stocked = (s: ReturnType<typeof newGame>, skip?: string) => {
     s.lots = s.shelves.filter((p): p is string => !!p && p !== skip).map((pid) => ({ pid, qty: 500, unitCost: 1, arrive: 0, exp: null, boxed: false, orderId: 0 } as any));
@@ -166,7 +166,7 @@ describe('customer requests: state and clearing', () => {
   it('delivered but boxed asks you to unpack; in the back room asks you to stock it', () => {
     const s = base();
     s.lots.push({ pid: 'apples', qty: 30, arrive: t0, exp: null, boxed: true, unitCost: 0.45, orderId: 7 } as any);
-    expect(requestState(s, 'apples', t0).action!.act).toBe('unpack:7');
+    expect(requestState(s, 'apples', t0).action!.act).toBe('unpack:hillside');
     s.lots[s.lots.length - 1].boxed = false;
     expect(requestState(s, 'apples', t0)).toMatchObject({ state: 'inback', action: { act: 'tab:shelves' } });
   });

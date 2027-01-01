@@ -18,7 +18,7 @@ const stocked = (seed = 1, now = MON10, cash = 9000): GameState => {
 
 describe('hiring', () => {
   it('the three people and their weekly wages', () => {
-    expect(STAFF.map((r) => [r.name, r.job, r.week, dayWage(r.id)])).toEqual([['Tomás', 'Cashier', 420, 60], ['Priya', 'Stock clerk', 385, 55], ['Gus', 'Cleaner', 245, 35]]);
+    expect(STAFF.map((r) => [r.name, r.job, r.week, dayWage(r.id)])).toEqual([['Tomás', 'Cashier', 420, 60], ['Priya', 'Stock clerk', 280, 40], ['Gus', 'Cleaner', 245, 35]]);
   });
   it('is possible from day 1, costs nothing and no energy, and starts at the next 07:00', () => {
     const s = newGame(1, MON10);

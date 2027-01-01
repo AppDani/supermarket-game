@@ -2,8 +2,9 @@
 // engine.ts calls these from the hourly step, so what they do is the same whether the player waits or comes back later.
 // None of them orders, prices or plans shelves.
 import {
-  CLOSE_HOUR, DAY_MS, HOUR_MS, MOOD_GOOD, MOOD_START, MOOD_VERY_LOW, NOTICE_AFTER, NOTICE_DAYS, OPEN_HOUR, REHIRE_DAYS, STAFF, STAFF_BY_ID, dayWage,
+  CLOSE_HOUR, DAY_MS, HOUR_MS, MOOD_GOOD, MOOD_START, MOOD_VERY_LOW, NOTICE_AFTER, NOTICE_DAYS, OPEN_HOUR, PRIYA_DAY_BEFORE, REHIRE_DAYS, STAFF, STAFF_BY_ID, dayWage,
 } from './data';
+import { moveRep } from './reputation';
 import { hash, mulberry32 } from './rng';
 import type { DayStats, GameState, MoodCause, Report, StaffAsk, StaffDone, StaffId, StaffMember } from './types';
 
@@ -52,7 +53,7 @@ export function hire(s: GameState, now: number, id: StaffId): Result {
   const why = hireBlock(s, now, id);
   if (why) return no(why);
   const from = morning(now);
-  (s.staff ??= []).push({ id, from, owed: 0, days: 0, mood: MOOD_START, why: [], low: 0, done: emptyDone() });
+  (s.staff ??= []).push({ id, from, owed: 0, due: 0, days: 0, mood: MOOD_START, why: [], low: 0, done: emptyDone() });
   s.staff.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
   if (s.staffLeft) delete s.staffLeft[id];
   return { ok: true, msg: `${STAFF_BY_ID[id].name} starts ${new Date(from).getDate() === new Date(now).getDate() ? 'today' : 'tomorrow'} at 07:00.` };
@@ -66,7 +67,16 @@ const drop = (s: GameState, id: StaffId) => {
 
 /** The last day somebody who gave notice works. */
 export const lastDay = (m: StaffMember) => weekday((m.notice ?? 0) - DAY_MS);
-export const owedTo = (m: StaffMember) => cents(m.owed * dayWage(m.id));
+const aDay = (m: StaffMember) => m.rate ?? dayWage(m.id);
+export const owedTo = (m: StaffMember) => cents(m.due ?? m.owed * aDay(m));
+/** What payday brings when `days` days are owed by then. */
+export const owedBy = (m: StaffMember, days: number) => cents(owedTo(m) + (days - m.owed) * aDay(m));
+/**
+ * Priya's wage went down. In a save from before, the days she has worked (also while the game was closed) stay owed at the old wage;
+ * `newWages`, called once the shop is open again, starts the new one.
+ */
+export function oldWages(s: GameState) { for (const m of s.staff ?? []) if (m.id === 'priya' && m.due === undefined) { m.rate = PRIYA_DAY_BEFORE; m.due = owedTo(m); } }
+export function newWages(s: GameState) { for (const m of s.staff ?? []) delete m.rate; }
 
 /** Let somebody go now: the days owed are paid at once, the others do not like it. Before the first day it is free. */
 export function letGo(s: GameState, now: number, id: StaffId): Result {
@@ -136,7 +146,7 @@ export function payWages(s: GameState, R: Report | null, t: number) {
     s.cash -= amount;
     s.life.wages = cents((s.life.wages ?? 0) + amount);
     if (R) R.bills.push({ name: `Wages ${STAFF_BY_ID[m.id].name}, ${m.owed} day${m.owed === 1 ? '' : 's'}`, amount, ts: t, wage: true });
-    m.owed = 0;
+    m.owed = 0; m.due = 0;
     m.done = emptyDone();
   }
 }
@@ -162,8 +172,9 @@ export function staffMorning(s: GameState, R: Report | null, t: number, payday: 
   for (const m of s.staff) {
     if (m.from > t) continue;
     if (m.days === 0 && m.id === 'gus' && Math.max(s.dirt, s.garbage) >= 60) feel(m, 'dirty', -20, t);
+    const w = aDay(m);
+    m.due = cents(owedTo(m) + w);
     m.days++; m.owed++;
-    const w = dayWage(m.id);
     s.today.wages = (s.today.wages ?? 0) + w;
     if (R) R.wages = (R.wages ?? 0) + w;
     credit(s, R, m.id, { days: 1 });
@@ -276,7 +287,7 @@ export function answerAsk(s: GameState, askId: number, idx: number, now: number)
   s.staffAsk = undefined;
   if (x.cash) { s.cash = cents(s.cash + x.cash); s.today.extra = cents((s.today.extra ?? 0) - x.cash); }
   if (x.energy) s.energy += x.energy;
-  if (x.rep) s.rep = Math.max(0, Math.min(100, s.rep + x.rep));
+  if (x.rep) moveRep(s, x.rep, 'staff', now, a.who);
   const m = member(s, a.who);
   if (m && x.mood) feel(m, x.mood >= 5 ? 'yes' : x.mood > 0 ? 'ok' : 'no', x.mood, now);
   return x.result + (x.mood > 0 ? ` Mood +${x.mood}.` : x.mood < 0 ? ` Mood ${x.mood}.` : '');
@@ -293,7 +304,7 @@ export function daysOwedBy(m: StaffMember, nextHour: number, billTs: number): nu
   while (d.getTime() < billTs && (m.notice === undefined || d.getTime() < m.notice)) { n++; d.setDate(d.getDate() + 1); }
   return n;
 }
-export const wagesPerDay = (s: GameState, now: number) => (s.staff ?? []).filter((m) => m.from <= now).reduce((a, m) => a + dayWage(m.id), 0);
+export const wagesPerDay = (s: GameState, now: number) => (s.staff ?? []).filter((m) => m.from <= now).reduce((a, m) => a + aDay(m), 0);
 
 /** What a wage has to earn: how much more the shop must sell a day to cover it, from the share of sales it really keeps. */
 export function salesToCover(s: GameState, id: StaffId): number {

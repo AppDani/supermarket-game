@@ -1,15 +1,15 @@
 // The simulation: plain functions, no rendering, no browser APIs except Date for local time.
 import {
-  AWAY_PEAK_FACTOR, CLOSE_HOUR, DAY_MS, ELECTRICITY, ENERGY_MAX, ENERGY_PER_HOUR, ENERGY_EXTRA_MAX, MIN_PER_ENERGY, CHORE_COST, RUSH_COST, COFFEE_PRICE, COFFEE_ENERGY, COFFEE_PER_DAY, GOOD_DAY_CUSTOMERS,
+  AWAY_PEAK_FACTOR, CLOSE_HOUR, DAY_MS, ELECTRICITY, ENERGY_MAX, ENERGY_PER_HOUR, ENERGY_EXTRA_MAX, MIN_PER_ENERGY, CHORE_COST, UNPACK_TWO, UNPACK_MORE, SHELVES_NOW, RUSH_COST, COFFEE_PRICE, COFFEE_ENERGY, COFFEE_PER_DAY, GOOD_DAY_CUSTOMERS,
   HOUR_MS, HOUR_WEIGHT, OPENING_CROWD, OPEN_HOUR, OVERDRAFT_DAYS, OVERDRAFT_RATE, PEAK_HOURS, PRODUCTS, STARTER_PRODUCTS,
   PRODUCT_BY_ID, RENT, REQUEST_ITEMS, HOME_SUPPLIER, SUPPLIER_BY_ID, SERVED_FACTOR, SHELF_CAP, START_CASH, START_SLOTS, MAX_SLOTS, SPOT_COSTS,
-  BARE_LOST, BARE_UNITS, CASHIER_PEAK, CASHIER_REP, CLEAN_DRAW, CLEAN_PER_HOUR, FRONTING, MOST_LOST, STAFF_BY_ID, dayWage,
+  BARE_LOST, BARE_UNITS, CASHIER_PEAK, CASHIER_REP, CLEAN_DRAW, CLEAN_PER_HOUR, FRONTING, MOST_LOST, STAFF_BY_ID,
 } from './data';
 import { hash, mulberry32, normal } from './rng';
-import { credit, daysOwedBy, onShift, pace, staffAsks, staffEvening, staffMorning } from './staff';
+import { credit, daysOwedBy, oldWages, onShift, owedBy, pace, staffAsks, staffEvening, staffMorning } from './staff';
 import { cranePull } from './rival';
-import { arrivesAt, dealPct, dealToday, feltPrice, grossOf, listPrice, noteOrder, qualityDraw, sells, shortOf, shortRisk, sizePct, supplierOf, suppliersEvening } from './suppliers';
-import type { DayStats, GameState, Lot, Presence, Question, RepCause, Report, StaffId, StandingFields, StandingOrder, StandingRun, SupplierId } from './types';
+import { arrivesAt, dealPct, dealToday, feltPrice, grossOf, listPrice, noteOrder, nowFee, qualityDraw, sells, shortOf, shortRisk, sizePct, supplierOf, suppliersEvening } from './suppliers';
+import type { DayStats, GameState, Lot, Order, Presence, Question, RepCause, Report, Short, StaffId, StandingFields, StandingOrder, StandingRun, SupplierId } from './types';
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -132,10 +132,12 @@ export function demand(s: GameState, pid: string, sup: SupplierId = onOffer(s, p
   return { want: base * (1 - pull.lost) * (1 + pull.won), toCrane: base * pull.lost, felt };
 }
 
+/** What the reputation alone does to the number of customers: 1 at 50 points. */
+export const repDraw = (rep: number) => 0.6 + (0.8 * rep) / 100;
+export const FILTHY = 80; // above this much dirt some people turn round at the door
+export const FILTHY_DRAW = 0.92;
 export function traffic(s: GameState): number {
-  let t = 0.6 + (0.8 * s.rep) / 100;
-  if (s.dirt > 80) t *= 0.92;
-  return t;
+  return repDraw(s.rep) * (s.dirt > FILTHY ? FILTHY_DRAW : 1);
 }
 
 function dayFactor(s: GameState): number {
@@ -311,6 +313,7 @@ function ensureReport(s: GameState, t: number): Report {
     };
     s.leftoverQuestions = 0;
     if (s.bargained) { s.report.bargained = s.bargained; s.bargained = 0; }
+    if (s.fees) { s.report.fees = s.fees; s.fees = 0; }
   }
   return s.report;
 }
@@ -321,6 +324,7 @@ function goBankrupt(s: GameState, t: number) {
   const causes: { amt: number; text: string }[] = [
     { amt: L.bills, text: `Rent and electricity took $${L.bills.toFixed(0)}, while the shop made only $${gross.toFixed(0)} after paying for the goods it sold.` },
     { amt: L.wages ?? 0, text: `Wages took $${(L.wages ?? 0).toFixed(0)}. A wage has to bring in more than it costs.` },
+    { amt: L.fees ?? 0, text: `Getting things at once cost $${(L.fees ?? 0).toFixed(0)} in fees. Ordered a day or two earlier, the same goods come without a fee.` },
     { amt: L.waste, text: `$${L.waste.toFixed(0)} of food expired and was thrown away. You paid for it and never sold it.` },
     { amt: L.lost, text: `Empty or missing shelves lost about $${L.lost.toFixed(0)} in sales.` },
     { amt: L.interest * 4, text: `Overdraft interest added $${L.interest.toFixed(0)} to the hole.` },
@@ -359,22 +363,8 @@ export function stepHour(s: GameState, presence: Presence): void {
   // Deliveries arrive (boxed until you unpack them).
   for (const o of s.orders) {
     if (!o.arrived && o.arriveTs <= t) {
-      o.arrived = true;
-      const short = shortOf(s, o);
-      if (short) { // what is missing is paid back at once
-        o.short = short;
-        s.cash = round2(s.cash + short.refund);
-        s.life.ordered = round2(s.life.ordered - short.refund);
-        if (R) (R.short ??= []).push({ orderId: o.id, ts: o.arriveTs, supplier: supplierOf(o), ...short });
-      }
-      for (const l of o.lines) {
-        const p = PRODUCT_BY_ID[l.pid], qty = l.qty - (short?.lines.find((m) => m.pid === l.pid)?.qty ?? 0);
-        if (qty <= 0) continue;
-        s.lots.push({
-          pid: l.pid, qty, arrive: o.arriveTs, exp: p.lasts ? o.arriveTs + p.lasts * DAY_MS : null,
-          boxed: true, unitCost: l.unitCost, orderId: o.id, ...(o.supplier ? { supplier: o.supplier } : {}),
-        });
-      }
+      const short = deliver(s, o, o.arriveTs, true);
+      if (short && R) (R.short ??= []).push({ orderId: o.id, ts: o.arriveTs, supplier: supplierOf(o), ...short });
       if (R) R.deliveries.push({ orderId: o.id, ts: o.arriveTs });
     }
   }
@@ -467,6 +457,27 @@ export function stepHour(s: GameState, presence: Presence): void {
   }
 }
 
+/** The goods of an order come in, in boxes or already on the shelves. What is missing is paid back at once. */
+function deliver(s: GameState, o: Order, dated: number, boxed: boolean): Short | null {
+  o.arrived = true;
+  const short = shortOf(s, o);
+  if (short) {
+    o.short = short;
+    s.cash = round2(s.cash + short.refund);
+    s.life.ordered = round2(s.life.ordered - short.refund);
+  }
+  for (const l of cameIn(o)) {
+    const p = PRODUCT_BY_ID[l.pid];
+    s.lots.push({
+      pid: l.pid, qty: l.qty, arrive: o.arriveTs, exp: p.lasts ? dated + p.lasts * DAY_MS : null,
+      boxed, unitCost: l.unitCost, orderId: o.id, ...(o.supplier ? { supplier: o.supplier } : {}),
+    });
+  }
+  return short;
+}
+/** What really came of an order. */
+const cameIn = (o: Order) => o.lines.map((l) => ({ ...l, qty: l.qty - (o.short?.lines.find((m) => m.pid === l.pid)?.qty ?? 0) })).filter((l) => l.qty > 0);
+
 /** Priya unpacks what has arrived, before the shop trades. In a low mood it takes her a few hours. */
 function unpackByStaff(s: GameState, R: Report | null, t: number) {
   const m = onShift(s, 'priya', t); if (!m) return;
@@ -514,10 +525,13 @@ export function dismissRequest(s: GameState, id: string): ActionResult {
   return { ok: true, msg: 'Request dismissed. It comes back if customers ask again.' };
 }
 
-/** Closing time: what the day did to the reputation, point by point, so the report can say why. */
-function closeDay(s: GameState, R: Report | null, t: number) {
+/**
+ * What the day so far does to the reputation at the closing of `t`, point by point. Null without customers: then nothing changes.
+ * The closing itself and the "tonight" list on the reputation panel both come from here.
+ */
+export function judgeDay(s: GameState, t: number): { why: Partial<Record<RepCause, number>>; d: number; to: number } | null {
   const T = s.today;
-  if (T.customers <= 0) return;
+  if (T.customers <= 0) return null;
   const why: Partial<Record<RepCause, number>> = {};
   const lostRatio = T.lost / Math.max(1, T.sales + T.lost);
   const pr = T.sales > 0 ? T.priceWeighted / T.sales : 1;
@@ -526,7 +540,7 @@ function closeDay(s: GameState, R: Report | null, t: number) {
   const letDown = bare || lostRatio > MOST_LOST;
   if (letDown) why.empty = -4; else if (lostRatio > 0.2) why.empty = -2; else if (lostRatio > 0.1) why.empty = -1; else if (lostRatio < 0.03) why.full = 1;
   if (pr > 1.3) why.pricey = -2; else if (pr > 1.15) why.pricey = -1; else if (pr <= 1.02 && !bare) why.fair = 1; // (no fair price without a sale)
-  if (s.dirt >= 70) why.dirty = -2; else if (s.dirt >= 45) why.dirty = -1; else if (s.dirt < 25) why.clean = 1;
+  if (s.dirt >= 70) why.dirty = -2; else if (s.dirt >= 45) why.dirty = -1; else if (s.dirt < CLEAN_BELOW) why.clean = 1;
   if (s.garbage >= 80) why.garbage = -1;
   if (s.lots.some((l) => l.boxed)) why.boxes = -1;
   // Regulars who asked for something and now find it on the shelf are happy.
@@ -534,12 +548,33 @@ function closeDay(s: GameState, R: Report | null, t: number) {
   let d = Math.max(-4, Math.min(3, Object.values(why).reduce((x, y) => x + y, 0)));
   const till = letDown ? undefined : onShift(s, 'tomas', t - HOUR_MS); // regulars like the cashier, but not a wasted trip
   if (till) { why.cashier = CASHIER_REP * pace(till.mood); d += why.cashier; }
-  s.rep = Math.max(0, Math.min(100, s.rep + round2(d)));
+  d = round2(d);
+  return { why, d, to: Math.max(0, Math.min(100, s.rep + d)) };
+}
+export const CLEAN_BELOW = 25; // dirt under this counts as a clean shop
+
+/** Closing time. */
+function closeDay(s: GameState, R: Report | null, t: number) {
+  const j = judgeDay(s, t);
+  if (!j) return;
+  const { why } = j;
+  s.repLast = { ts: t, why, from: s.rep, to: j.to };
+  s.repSince = [];
+  s.rep = j.to;
   if (R) {
     R.repDays = (R.repDays ?? 0) + 1; R.repTs = t;
     const sum = (R.repWhy ??= {});
     for (const k of Object.keys(why) as RepCause[]) sum[k] = (sum[k] ?? 0) + why[k]!;
   }
+}
+
+/** The closing the "tonight" list is about: still to come today, already done, or nobody has come in yet. */
+export function tonight(s: GameState, now: number): { state: 'done' | 'nobody' } | ({ state: 'open'; customers: number } & NonNullable<ReturnType<typeof judgeDay>>) {
+  const h = localHour(s.nextHour); // (the last hour that has not been played yet: until midnight has, `today` is still yesterday)
+  if (h > CLOSE_HOUR) return { state: 'done' };
+  const end = new Date(now); end.setHours(CLOSE_HOUR, 0, 0, 0);
+  const j = h === 0 ? null : judgeDay(s, end.getTime());
+  return j ? { state: 'open', customers: s.today.customers, ...j } : { state: 'nobody' };
 }
 
 const REP_WHY: Record<RepCause, string> = {
@@ -613,6 +648,38 @@ export function buySpot(s: GameState): ActionResult {
   return { ok: true, msg: `Shelf spot ${s.plan.length} bought for $${cost.toLocaleString('en-US')}. It works from 07:00 tomorrow.` };
 }
 
+export interface ShelfChange { slot: number; from: string | null; to: string | null; isNew: boolean }
+/**
+ * Changes to the shelves that wait for 07:00. `sells`: they put something new on sale (not only on another spot, or off the shelf). `soon`: the 07:00 they wait for
+ * has struck and this hour is already sold with them.
+ */
+export function shelfChanges(s: GameState, now: number): { list: ShelfChange[]; sells: boolean; soon: boolean } {
+  const list: ShelfChange[] = [];
+  for (let i = 0; i < s.plan.length; i++) {
+    const from = s.shelves[i] ?? null, to = s.plan[i], isNew = i >= s.shelves.length;
+    if (isNew || from !== to) list.push({ slot: i, from, to, isNew });
+  }
+  return { list, sells: s.plan.some((p) => p && !s.shelves.includes(p)), soon: s.nextHour <= now && localHour(s.nextHour) === OPEN_HOUR };
+}
+/** Pay to have every waiting change now, new spots included. Only while the shop is open: closed, nothing sells before 07:00 anyway. */
+export function changeShelvesNow(s: GameState, now: number): ActionResult {
+  const c = shelfChanges(s, now);
+  if (!c.list.length) return fail('Nothing is waiting: your shelves are as you set them.');
+  if (!isOpenHour(now)) return fail('The shop is closed. Your changes are ready at 07:00, for free.');
+  if (c.soon || !c.sells) return fail('That puts nothing new on sale before 07:00. It is free then.');
+  if (s.cash + 1e-9 < SHELVES_NOW) return fail(`Changing the shelves now costs $${SHELVES_NOW}. You have $${Math.max(0, s.cash).toFixed(2)}.`);
+  payFee(s, SHELVES_NOW);
+  s.shelves = [...s.plan];
+  return { ok: true, msg: `The shelves are changed. You paid $${SHELVES_NOW}.` };
+}
+/** A fee for getting something at once: a cost of today, counted apart. */
+function payFee(s: GameState, fee: number) {
+  s.cash = round2(s.cash - fee);
+  s.today.fees = round2((s.today.fees ?? 0) + fee);
+  s.life.fees = round2((s.life.fees ?? 0) + fee);
+  s.fees = round2((s.fees ?? 0) + fee);
+}
+
 /** Bring an older or foreign save up to date: 8 spots and 12 products become 18 products and a growable shelf. Returns null if unusable. */
 export function migrateSave(raw: unknown): GameState | null {
   const s = raw as GameState | null;
@@ -631,6 +698,7 @@ export function migrateSave(raw: unknown): GameState | null {
   s.standing = s.standing.filter((o) => PRODUCT_BY_ID[o.pid]);
   for (const o of s.standing) o.supplier = supplierOf(o); // (orders and stock without a supplier count as Hillside's, see supplierOf)
   if (s.staff) s.staff = s.staff.filter((m) => m && STAFF_BY_ID[m.id] && Number.isFinite(m.mood)); // (old saves have no staff: nothing is added)
+  oldWages(s);
   return s;
 }
 
@@ -757,8 +825,8 @@ export function orderQuote(lines: { pid: string; qty: number }[], sup: SupplierI
 }
 
 export function placeOrder(
-  s: GameState, now: number, lines: { pid: string; qty: number }[], opts: { discount?: boolean; standing?: number; supplier?: SupplierId } = {},
-): ActionResult & { arriveTs?: number; total?: number } {
+  s: GameState, now: number, lines: { pid: string; qty: number }[], opts: { discount?: boolean; standing?: number; supplier?: SupplierId; atOnce?: boolean } = {},
+): ActionResult & { arriveTs?: number; total?: number; fee?: number } {
   const sup = opts.supplier ?? HOME_SUPPLIER;
   lines = lines.filter((l) => l.qty > 0);
   if (!lines.length) return fail('Nothing to order.');
@@ -767,7 +835,10 @@ export function placeOrder(
   let q = orderQuote(lines, sup, s);
   if (opts.discount === false) q = { gross: q.gross, pct: 0, total: q.gross, size: 0, deal: 0 };
   if (q.total > s.cash + 1e-9) return fail('Not enough cash for this order.');
+  const most = opts.atOnce ? nowFee(sup, lines) : 0; // (less when something is missing)
+  if (round2(q.total + most) > s.cash + 1e-9) return fail(`Not enough cash: with the fee it costs $${round2(q.total + most).toFixed(2)}.`);
   const f = 1 - q.pct / 100, bargained = q.deal > q.size, risk = shortRisk(sup, bargained ? q.pct : 0);
+  const first = s.orders.length;
   // Fresh and other goods travel separately.
   for (const fresh of [true, false]) {
     const part = lines.filter((l) => PRODUCT_BY_ID[l.pid].fresh === fresh);
@@ -785,15 +856,66 @@ export function placeOrder(
   if (s.cash >= 0) s.overdraftSince = null;
   if (bargained) { dealToday(s, sup)!.used = true; s.bargained = round2((s.bargained ?? 0) + (q.gross * (q.deal - q.size)) / 100); }
   noteOrder(s, sup, q.gross, now);
+  if (opts.atOnce) return { ...bringNow(s, now, s.orders.slice(first)), total: q.total };
   return { ok: true, msg: `Ordered from ${SUPPLIER_BY_ID[sup].name} for $${q.total.toFixed(2)}.`, arriveTs: s.orders[s.orders.length - 1].arriveTs, total: q.total };
 }
 
-export function unpackOrder(s: GameState, now: number, orderId: number): ActionResult {
-  const lots = s.lots.filter((l) => l.orderId === orderId && l.boxed);
-  if (!lots.length) return fail('Nothing to unpack.');
-  if (!spend(s, now, CHORE_COST)) return fail('Too tired. Energy comes back 1 point every 9 minutes, or have a coffee.');
-  for (const l of lots) l.boxed = false;
-  return { ok: true, msg: 'Unpacked. The goods are on the shelves.' };
+/** The fee to have an order that is on the way at once. */
+export const orderNowFee = (o: Order) => nowFee(supplierOf(o), o.lines);
+/** Pay the fee and have an order that is already paid and on the way at once, unpacked. */
+export function getOrderNow(s: GameState, now: number, orderId: number): ActionResult & { fee?: number } {
+  const o = s.orders.find((x) => x.id === orderId);
+  if (!o || o.arrived || o.arriveTs <= now) return fail('That delivery is already here.');
+  const most = orderNowFee(o);
+  if (most > s.cash + 1e-9) return fail(`Getting it now costs $${most.toFixed(2)}. You have $${Math.max(0, s.cash).toFixed(2)}.`);
+  return bringNow(s, now, [o]);
+}
+/** These paid orders come in now, unpacked. The fee is one for all of them, and only for what really came. */
+function bringNow(s: GameState, now: number, orders: Order[]): ActionResult & { fee: number } {
+  const sup = supplierOf(orders[0]);
+  const shorts: Short[] = [];
+  for (const o of orders) {
+    o.arriveTs = now;
+    const short = deliver(s, o, morningOf(now), false);
+    if (short) shorts.push(short);
+  }
+  const fee = nowFee(sup, orders.flatMap(cameIn));
+  payFee(s, fee);
+  const names = (l: { pid: string; qty: number }[]) => l.map((x) => `${x.qty} ${PRODUCT_BY_ID[x.pid].name}`).join(', ');
+  const miss = shorts.length ? ` But it came short: ${names(shorts.flatMap((x) => x.lines))} missing, $${round2(shorts.reduce((a, x) => a + x.refund, 0)).toFixed(2)} paid back.` : '';
+  return { ok: true, fee, msg: `It is here, unpacked. The fee was $${fee.toFixed(2)}.${miss}` };
+}
+/** Food that comes at once is dated like that morning's delivery (after closing: like the next morning's), so it never outlasts a normal one. */
+function morningOf(now: number): number {
+  const d = new Date(now);
+  if (d.getHours() >= CLOSE_HOUR) d.setDate(d.getDate() + 1);
+  return d.setHours(OPEN_HOUR, 0, 0, 0);
+}
+
+/** Unpacking deliveries of one supplier together: 10 energy for one, 20 for two, 25 for three or more. */
+export const unpackCost = (n: number) => (n <= 1 ? CHORE_COST : n === 2 ? UNPACK_TWO : UNPACK_MORE);
+export interface BoxGroup { supplier: SupplierId; orders: number[]; goods: { pid: string; qty: number }[]; cost: number }
+/** What is waiting in boxes, by supplier, the longest waiting first. */
+export function boxGroups(s: GameState): BoxGroup[] {
+  const out: BoxGroup[] = [];
+  for (const l of s.lots.filter((x) => x.boxed).sort((a, b) => a.arrive - b.arrive)) {
+    const supplier = supplierOf(l);
+    let g = out.find((x) => x.supplier === supplier);
+    if (!g) out.push((g = { supplier, orders: [], goods: [], cost: 0 }));
+    if (!g.orders.includes(l.orderId)) g.orders.push(l.orderId);
+    const same = g.goods.find((x) => x.pid === l.pid);
+    if (same) same.qty += l.qty; else g.goods.push({ pid: l.pid, qty: l.qty });
+    g.cost = unpackCost(g.orders.length);
+  }
+  return out;
+}
+/** Unpack everything from one supplier, or nothing when there is too little energy. */
+export function unpackFrom(s: GameState, now: number, supplier: SupplierId): ActionResult {
+  const g = boxGroups(s).find((x) => x.supplier === supplier);
+  if (!g) return fail('Nothing to unpack.');
+  if (!spend(s, now, g.cost)) return fail('Too tired. Energy comes back 1 point every 9 minutes, or have a coffee.');
+  for (const l of s.lots) if (l.boxed && supplierOf(l) === supplier) l.boxed = false;
+  return { ok: true, msg: `Unpacked${g.orders.length > 1 ? ` ${g.orders.length} deliveries` : ''}. The goods are on the shelves.` };
 }
 
 export function cleanShop(s: GameState, now: number): ActionResult {
@@ -851,7 +973,7 @@ export function serveRush(s: GameState, now: number): ActionResult & { sales?: n
 
 export function dayTotals(s: GameState): { sales: number; profit: number; waste: number } {
   const T = s.today;
-  return { sales: T.sales, waste: T.waste, profit: T.sales - T.cogs - T.waste - T.bills - T.interest - (T.wages ?? 0) - (T.extra ?? 0) };
+  return { sales: T.sales, waste: T.waste, profit: T.sales - T.cogs - T.waste - T.bills - T.interest - (T.wages ?? 0) - (T.extra ?? 0) - (T.fees ?? 0) };
 }
 
 export function nextBills(s: GameState, now: number): { inDays: number; total: number; fixed: number; wages: { id: StaffId; name: string; days: number; amount: number }[] } {
@@ -862,7 +984,7 @@ export function nextBills(s: GameState, now: number): { inDays: number; total: n
   if (k === 0 && (s.dayNo === 0 || now >= morning.getTime())) k = 7;
   morning.setDate(morning.getDate() + k);
   const fixed = RENT + ELECTRICITY;
-  const wages = (s.staff ?? []).map((m) => { const days = daysOwedBy(m, s.nextHour, morning.getTime()); return { id: m.id, name: STAFF_BY_ID[m.id].name, days, amount: round2(days * dayWage(m.id)) }; }).filter((w) => w.days > 0);
+  const wages = (s.staff ?? []).map((m) => { const days = daysOwedBy(m, s.nextHour, morning.getTime()); return { id: m.id, name: STAFF_BY_ID[m.id].name, days, amount: owedBy(m, days) }; }).filter((w) => w.days > 0);
   return { inDays: Math.max(0, Math.ceil((morning.getTime() - now) / DAY_MS)), total: round2(fixed + wages.reduce((a, w) => a + w.amount, 0)), fixed, wages };
 }
 

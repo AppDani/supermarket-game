@@ -95,7 +95,12 @@ export const ENERGY_MAX = 100;
 export const ENERGY_EXTRA_MAX = 125; // coffee can lift energy above ENERGY_MAX, up to here
 export const ENERGY_PER_HOUR = 60 / 9; // +1 point every 9 minutes of game time (only below ENERGY_MAX)
 export const MIN_PER_ENERGY = 9;
-export const CHORE_COST = 10; // cleaning, garbage, unpacking
+export const CHORE_COST = 10; // cleaning, garbage, unpacking one delivery
+export const UNPACK_TWO = 20, UNPACK_MORE = 25; // unpacking two deliveries of one supplier together, and three or more
+// Getting things at once, for a fee (shop money)
+export const NOW_PCT = 30; // percent of the list price of the goods, on top of what they cost
+export const NOW_MIN = 15; // and never less than this
+export const SHELVES_NOW = 25; // all waiting changes to the shelves at once
 export const RUSH_COST = 20; // serving a short rush
 export const COFFEE_PRICE = 4;
 export const COFFEE_ENERGY = 25;
@@ -138,12 +143,13 @@ export interface StaffRole {
 }
 export const STAFF: StaffRole[] = [
   { id: 'tomas', name: 'Tomás', job: 'Cashier', week: 420, nature: 'Friendly, good with regulars, a bit slow.', does: ['Serves the busy hours, also when you are away', 'Regulars like the shop a little more each day'] },
-  { id: 'priya', name: 'Priya', job: 'Stock clerk', week: 385, nature: 'Fast, organised, hates waste.', does: ['Unpacks deliveries as they arrive', 'Puts the oldest food in front, so less is thrown away', 'Warns you about food close to its date'] },
+  { id: 'priya', name: 'Priya', job: 'Stock clerk', week: 280, nature: 'Fast, organised, hates waste.', does: ['Unpacks deliveries as they arrive', 'Puts the oldest food in front, so less is thrown away', 'Warns you about food close to its date'] },
   { id: 'gus', name: 'Gus', job: 'Cleaner', week: 245, nature: 'Calm, steady, has seen many shops come and go.', does: ['Keeps the floor clean and takes out the garbage', 'A shop that is clean all day draws a few more people'] },
 ];
 export const STAFF_BY_ID = Object.fromEntries(STAFF.map((r) => [r.id, r])) as Record<StaffId, StaffRole>;
 /** What a day of work costs. */
 export const dayWage = (id: StaffId) => STAFF_BY_ID[id].week / 7;
+export const PRIYA_DAY_BEFORE = 55; // her day until unpacking together made the job smaller
 // Closing time: how much lost demand (a share of what customers wanted to buy) makes a day a wasted trip for most of them.
 export const MOST_LOST = 0.6; // above this the reputation loses 4 for empty shelves instead of 2, and regulars do not thank the cashier
 export const BARE_LOST = 0.8; // above this hardly anything was sold: no point for fair prices either

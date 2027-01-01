@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CATEGORIES, HOUR_MS, MAX_SLOTS, PRODUCTS, PRODUCT_BY_ID, SPOT_COSTS, START_SLOTS, STARTER_PRODUCTS } from '../src/sim/data';
 import {
-  advance, buySpot, migrateSave, newGame, nextSpotCost, okStock, placeOrder, setPlanSlot, unpackOrder,
+  advance, buySpot, migrateSave, newGame, nextSpotCost, okStock, placeOrder, setPlanSlot, unpackFrom,
 } from '../src/sim/engine';
 
 const at = (y: number, m: number, d: number, h = 0) => new Date(y, m - 1, d, h, 0, 0, 0).getTime();
@@ -174,7 +174,7 @@ function playDays(seed: number, spots: number, days: number, order: string[]) {
     advance(s, ts, 'present');
     s.rep = 50; s.dirt = 0; s.garbage = 0; s.energy = 100; // hold the shop at a "good day" level, like the spec numbers
     const h = new Date(ts).getHours();
-    if (h === 7) for (const o of s.orders) if (o.arrived) unpackOrder(s, ts, o.id);
+    if (h === 7) unpackFrom(s, ts, 'hillside');
     if (h === 21) placeOrder(s, ts, mine.map((pid) => ({ pid, qty: Math.ceil(PRODUCT_BY_ID[pid].goodDay * 1.3) })));
     if (h === 0 && s.days.length) {
       const d = s.days[s.days.length - 1];

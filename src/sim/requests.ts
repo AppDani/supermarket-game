@@ -2,6 +2,7 @@
 // A request clears itself once its product has been on your shelves, in stock, for a full day.
 import { PRODUCT_BY_ID, REQUEST_ITEMS } from './data';
 import { boxedStock, incomingStock, okStock } from './engine';
+import { supplierOf } from './suppliers';
 import type { GameState } from './types';
 import { arrivalPhrase } from './timejump';
 
@@ -36,7 +37,7 @@ export function requestState(s: GameState, id: string, now: number): { state: Re
   if (s.plan.includes(pid)) return { state: 'planned', label: 'Going on the shelf at 07:00' };
   if (boxedStock(s, pid) > 0) {
     const lot = s.lots.find((l) => l.pid === pid && l.boxed)!;
-    return { state: 'boxed', label: 'Delivered, still in boxes', action: { label: 'Unpack it', act: `unpack:${lot.orderId}` } };
+    return { state: 'boxed', label: 'Delivered, still in boxes', action: { label: 'Unpack it', act: `unpack:${supplierOf(lot)}` } };
   }
   if (orders.length && incomingStock(s, pid) > 0) return { state: 'ordered', label: `Ordered, arrives ${arrivalPhrase(now, orders[0].arriveTs)}` };
   if (okStock(s, pid) > 0) return { state: 'inback', label: 'In your back room', action: { label: 'Stock it', act: 'tab:shelves' } };
