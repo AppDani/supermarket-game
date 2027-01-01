@@ -3,6 +3,7 @@ import { CHORE_COST, CLOSE_HOUR, OPEN_HOUR, PRODUCT_BY_ID, RUSH_COST, STAFF_BY_I
 import { boxedStock, boxGroups, canServe, incomingStock, isOpenHour, okStock, traffic } from './engine';
 import { batchesOf, expiringSoon } from './expiry';
 import { lastDay, member } from './staff';
+import { fit } from './words';
 import type { GameState } from './types';
 
 export interface Hint {
@@ -57,15 +58,15 @@ export function nextHint(s: GameState, now: number): Hint {
     const onShelf = s.shelves.includes(soon.pid);
     return onShelf
       ? { id: 'expiring', text: `${here('priya') ? 'Priya says: lower' : 'Lower'} the price on ${name.toLowerCase()}: ${soon.badge.text}.`, cta: { label: `Lower ${name.toLowerCase()} price`, act: `fixprice:${soon.pid}` } }
-      : { id: 'expiring', text: `${name} is not on a shelf and ${soon.badge.text}. Put it on a shelf.`, cta: { label: 'Set shelves', act: 'tab:shelves' } };
+      : { id: 'expiring', text: `${name} ${fit(soon.pid, 'is', 'are')} not on a shelf and ${soon.badge.text}. Put ${fit(soon.pid, 'it', 'them')} on a shelf.`, cta: { label: 'Set shelves', act: 'tab:shelves' } };
   }
   const warn = priyaWarning(s, now);
   if (warn) return { id: 'expiring', text: warn.text, cta: s.shelves.includes(warn.pid) ? { label: `Lower ${PRODUCT_BY_ID[warn.pid].name.toLowerCase()} price`, act: `fixprice:${warn.pid}` } : { label: 'Set shelves', act: 'tab:shelves' } };
   if (open && canServe(s, now) && s.energy >= RUSH_COST) return { id: 'serve', text: 'A queue is forming. Serve it yourself to sell more.', cta: { label: 'Serve the queue', act: 'serve' } };
   const onShelf = s.shelves.filter((p): p is string => !!p);
   const low = onShelf.find((pid) => okStock(s, pid) < PRODUCT_BY_ID[pid].goodDay * 0.3 && incomingStock(s, pid) + boxedStock(s, pid) === 0);
-  if (low && open && okStock(s, low) === 0) return { id: 'order', text: `${PRODUCT_BY_ID[low].name} is sold out and nothing is on the way.`, cta: { label: 'Get more', act: `getmore:${low}` } };
-  if (low) return { id: 'order', text: `${PRODUCT_BY_ID[low].name} is running low and nothing is on the way.`, cta: { label: 'Order more', act: 'tab:orders' } };
+  if (low && open && okStock(s, low) === 0) return { id: 'order', text: `${PRODUCT_BY_ID[low].name} ${fit(low, 'is', 'are')} sold out and nothing is on the way.`, cta: { label: 'Get more', act: `getmore:${low}` } };
+  if (low) return { id: 'order', text: `${PRODUCT_BY_ID[low].name} ${fit(low, 'is', 'are')} running low and nothing is on the way.`, cta: { label: 'Order more', act: 'tab:orders' } };
   const leaving = s.staff?.find((m) => m.notice !== undefined);
   if (leaving) return { id: 'notice', text: `${STAFF_BY_ID[leaving.id].name} gave notice. Last day: ${lastDay(leaving)}.`, cta: { label: 'See staff', act: 'staff' } };
   const emptyPlan = s.plan.filter((p) => !p).length;

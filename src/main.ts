@@ -20,6 +20,7 @@ import { dayLong, dayName, hhmm, money, stamp } from './ui/format';
 import { productIcon } from './ui/icons';
 import { nextHint } from './sim/hints';
 import { round2 } from './sim/engine';
+import { fit } from './sim/words';
 import { batchesOf, expiringSoon, expiryBadge, lastsUntil, lifeLabel } from './sim/expiry';
 import { requestList, requestState, REQUEST_RULE, type ReqRow } from './sim/requests';
 import { arrivalPhrase, arrivalShort, clampChoice, dayLabel, defaultChoice, describeJump, hourRange, jumpDelta, MAX_JUMP_DAYS, type JumpChoice } from './sim/timejump';
@@ -447,7 +448,7 @@ function repPanel(): string {
   const today = `<h2 class="sec">If you closed now</h2>`;
   if (v.state === 'open') {
     h += `<div class="rhead">${today}${fromTo(v.from, v.to)}</div>`;
-    h += `<div class="sub rnote">${v.early ? `Too early to judge the shelves and the prices: only ${v.customers} customer${v.customers === 1 ? '' : 's'} so far. These points can still change a lot.` : `It counts at 22:00, with all ${v.customers} customers so far and everyone still to come.`}</div>`;
+    h += `<div class="sub rnote">${v.early ? `Too early to judge the shelves and the prices: only ${v.customers} customer${v.customers === 1 ? '' : 's'} so far. These points can still change a lot.` : `The day is counted at 22:00, an hour after closing: all ${v.customers} customers so far and everyone still to come.`}</div>`;
     h += v.rows.map(repRow).join('') + (v.note ? `<div class="sub rnote">${v.note}</div>` : '');
   } else h += today + `<div class="sub rnote">${v.state === 'done' ? 'Today is counted already: see below. The next list starts when the first customers come in tomorrow.' : 'Nobody has come in yet today, so there is nothing to count. The list fills up with the first customers.'}</div>`;
   if (state.repLast) {
@@ -455,7 +456,7 @@ function repPanel(): string {
     h += `<div class="rhead"><h2 class="sec">Last closing, ${dayName(c.ts)}</h2>${fromTo(c.from, c.to)}</div>`;
     h += c.rows.length ? c.rows.map(repRow).join('') : `<div class="sub rnote">Nothing raised or lowered it.</div>`;
     if (c.note) h += `<div class="sub rnote">${c.note}</div>`;
-  } else h += `<h2 class="sec">Last closing</h2><div class="sub rnote">The first list comes after the next closing, at 22:00.</div>`;
+  } else h += `<h2 class="sec">Last closing</h2><div class="sub rnote">The first list comes after the next closing: at 22:00, an hour after the shop closes.</div>`;
   if (since.length) h += `<h2 class="sec">${state.repLast ? 'Since then' : 'Your answers'}</h2>` + since.map((a) => repRow({ id: a.k, pts: a.d, title: answerLine(a), text: `${dayName(a.ts)} ${hhmm(a.ts)}` })).join('');
   return h;
 }
@@ -530,14 +531,14 @@ function spotsPanel(): string {
 /** "Shelf 3: Rice instead of Bread" */
 const changeLine = (c: { slot: number; from: string | null; to: string | null; isNew: boolean }) => {
   const nm = (p: string) => PRODUCT_BY_ID[p].name;
-  return `Shelf ${c.slot + 1}${c.isNew ? ' (new)' : ''}: ${c.to ? nm(c.to) + (c.from ? ` instead of ${nm(c.from)}` : '') : c.from ? `${nm(c.from)} comes off` : 'still empty'}`;
+  return `Shelf ${c.slot + 1}${c.isNew ? ' (new)' : ''}: ${c.to ? nm(c.to) + (c.from ? ` instead of ${nm(c.from)}` : '') : c.from ? `${nm(c.from)} ${fit(c.from, 'comes', 'come')} off` : 'still empty'}`;
 };
 /** What waits for 07:00, and the quiet way to have it now, for a fee. Waiting stays free and stays the normal way. */
 function waitingCard(): string {
   const t = now(), c = shelfChanges(state, t);
   if (!c.list.length) return '';
   const offer = isOpenHour(t) && !c.soon && c.sells;
-  const say = c.soon ? 'It is 07:00: they are going up now.' : `They start at 07:00, for free.${offer || !isOpenHour(t) ? '' : ' Nothing new goes on sale with them, so there is no need to hurry.'}`;
+  const say = c.soon ? 'It is 07:00: they are going up now.' : `${c.list.length === 1 ? 'It starts' : 'They start'} at 07:00, for free.${offer || !isOpenHour(t) ? '' : ` Nothing new goes on sale with ${c.list.length === 1 ? 'it' : 'them'}, so there is no need to hurry.`}`;
   return `<div class="card waiting" aria-live="polite"><b>${c.list.length === 1 ? 'One change is' : `${c.list.length} changes are`} waiting</b>
     <ul>${someLines(c.list.map(changeLine), 3)}</ul><div class="sub">${say}</div>
     ${offer ? `<button class="btn ghost" data-act="askpay:shelves">Change the shelves now · ${money(SHELVES_NOW, 0)}</button>` : ''}</div>`;
@@ -559,7 +560,7 @@ function payCard(): string {
     lines.push(`<ul>${someLines(c.list.map(changeLine), 4)}</ul>`, row('Fee for changing them now', money(pay, 0)));
     for (const x of c.list) if (x.to && !state.shelves.includes(x.to) && okStock(state, x.to) === 0) {
       const g = boxGroups(state).find((y) => y.goods.some((l) => l.pid === x.to));
-      notes.push(g ? `${nm(x.to)} is still in boxes. Unpack it first (${g.cost} energy), or shelf ${x.slot + 1} stays empty.` : `You have no ${nm(x.to)}: shelf ${x.slot + 1} stays empty until some comes.`);
+      notes.push(g ? `${nm(x.to)} ${fit(x.to, 'is', 'are')} still in boxes. Unpack ${fit(x.to, 'it', 'them')} first (${g.cost} energy), or shelf ${x.slot + 1} stays empty.` : `You have no ${nm(x.to)}: shelf ${x.slot + 1} stays empty until some comes.`);
     }
   } else {
     const coming = paying.what === 'coming' ? state.orders.find((o) => o.id === (paying as { id: number }).id && !o.arrived && o.arriveTs > t) : undefined;
@@ -605,7 +606,7 @@ const comingWith = (pid: string) => state.orders.filter((o) => !o.arrived && o.l
 function pickPanel(slot: number): string {
   const cur = state.plan[slot];
   const counts: Record<string, number> = {};
-  let h = head(`Shelf ${slot + 1}`, cur ? `${PRODUCT_BY_ID[cur].name} goes here. Pick another to swap.` : 'Empty. Pick a product to put here.', 'spotback');
+  let h = head(`Shelf ${slot + 1}`, cur ? `${PRODUCT_BY_ID[cur].name} ${fit(cur, 'goes', 'go')} here. Pick another to swap.` : 'Empty. Pick a product to put here.', 'spotback');
   if (cur) {
     const p = PRODUCT_BY_ID[cur];
     h += `<div class="card detail"><div class="dtop">${productIcon(cur, 'big')}<div class="grow"><b>${p.name}</b><div class="sub">You pay ${money(listPrice(onOffer(state, cur), cur))} each${onOffer(state, cur) === HOME_SUPPLIER ? '' : ` at ${SUPPLIER_BY_ID[onOffer(state, cur)].name}`}</div>${profitEach(cur)}</div></div>
@@ -1095,7 +1096,7 @@ function toUnpack() { tab = 'shop'; collapsed = false; resetViews(); }
 /** "Get more now": opens the product in Orders with both ways to buy in view. It never buys. Returns the message and what to scroll to. */
 function getMore(pid: string): { msg: string; to: string } {
   const t = now(), name = PRODUCT_BY_ID[pid].name, box = boxGroups(state).find((g) => g.goods.some((l) => l.pid === pid));
-  if (box) { toUnpack(); return { msg: `${name} is here, still in boxes. Unpack it.`, to: `[data-unpack="${box.supplier}"]` }; }
+  if (box) { toUnpack(); return { msg: `${name} ${fit(pid, 'is', 'are')} here, still in boxes. Unpack ${fit(pid, 'it', 'them')}.`, to: `[data-unpack="${box.supplier}"]` }; }
   tab = 'orders'; collapsed = false; resetViews();
   const coming = comingWith(pid);
   if (coming) { popOrder = coming.id; clearPopsLater(); return { msg: `${coming.lines.find((l) => l.pid === pid)!.qty} ${name} are on the way. You can get them now for a fee.`, to: `[data-order="${coming.id}"]` }; }
@@ -1154,13 +1155,13 @@ document.addEventListener('click', (ev) => {
     case 'spotback': selSlot = null; craneOpen = fromCrane; fromCrane = false; toTop = true; break;
     case 'crane': craneOpen = true; toTop = true; break;
     case 'craneback': craneOpen = false; toTop = true; break;
-    case 'crprice': { const i = state.plan.indexOf(a); if (i < 0) { msg = `${PRODUCT_BY_ID[a].name} leaves your shelves at 07:00. Put it on a shelf to set its price.`; break; } craneOpen = false; fromCrane = true; selSlot = i; pickedAt = Date.now(); toTop = true; break; }
+    case 'crprice': { const i = state.plan.indexOf(a); if (i < 0) { msg = `${PRODUCT_BY_ID[a].name} ${fit(a, 'leaves', 'leave')} your shelves at 07:00. Put ${fit(a, 'it', 'them')} on a shelf to set the price.`; break; } craneOpen = false; fromCrane = true; selSlot = i; pickedAt = Date.now(); toTop = true; break; }
     case 'scat': shelfCat = a; break;
     case 'place': {
       const slot = Number(a);
       setPlanSlot(state, slot, b);
       popSlot = slot; clearPopsLater(); selSlot = null; toTop = true;
-      msg = `${PRODUCT_BY_ID[b].name} goes on shelf ${slot + 1} from 07:00.`;
+      msg = `${PRODUCT_BY_ID[b].name} ${fit(b, 'goes', 'go')} on shelf ${slot + 1} from 07:00.`;
       break;
     }
     case 'clearSlot': { setPlanSlot(state, Number(a), null); popSlot = Number(a); clearPopsLater(); selSlot = null; toTop = true; msg = `Shelf ${Number(a) + 1} is empty from 07:00.`; break; }

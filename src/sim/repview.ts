@@ -3,6 +3,7 @@ import { CHORE_COST, GOOD_DAY_CUSTOMERS, PRODUCT_BY_ID, REQUEST_ITEMS, STAFF_BY_
 import { boxGroups, CLEAN_BELOW, demand, FILTHY, incomingStock, okStock, repDraw, tonight } from './engine';
 import { member, onShift } from './staff';
 import { requestState } from './requests';
+import { fit } from './words';
 import type { GameState, RepAnswer, RepCause, RepClosing, StaffId } from './types';
 
 export interface RepRow { id: string; pts: number; title: string; text?: string; action?: { label: string; act: string; energy?: number } }
@@ -64,8 +65,8 @@ export function tonightView(s: GameState, now: number): TonightView {
   if (shelf <= 0) {
     if (shelf === 0) r.text += ' Under 3% brings a point.';
     const p = gone[0], box = p && boxGroups(s).find((g) => g.goods.some((l) => l.pid === p));
-    if (box) { r.text += ` ${PRODUCT_BY_ID[p].name} is still in boxes.`; r.action = { label: 'Unpack', act: `unpack:${box.supplier}`, energy: box.cost }; }
-    else if (p) { r.text += ` ${gone.length > 1 ? `${gone.length} shelves are sold out, first of all ${PRODUCT_BY_ID[p].name}` : `${PRODUCT_BY_ID[p].name} is sold out`}${incomingStock(s, p) ? ', more is on the way' : ''}.`; r.action = { label: 'Get more', act: `getmore:${p}` }; }
+    if (box) { r.text += ` ${PRODUCT_BY_ID[p].name} ${fit(p, 'is', 'are')} still in boxes.`; r.action = { label: 'Unpack', act: `unpack:${box.supplier}`, energy: box.cost }; }
+    else if (p) { r.text += ` ${gone.length > 1 ? `${gone.length} shelves are sold out, first of all ${PRODUCT_BY_ID[p].name}` : `${PRODUCT_BY_ID[p].name} ${fit(p, 'is', 'are')} sold out`}${incomingStock(s, p) ? ', more is on the way' : ''}.`; r.action = { label: 'Get more', act: `getmore:${p}` }; }
     else if (s.plan.some((x) => !x)) { r.text += ' Some shelves have no product.'; r.action = { label: 'Set shelves', act: 'tab:shelves' }; }
     else r.text += ' Nothing is sold out now: every sale makes it better.';
   }
@@ -80,7 +81,7 @@ export function tonightView(s: GameState, now: number): TonightView {
       if (price === 0) pr.text += ' Up to 2% brings a point.';
       const felt = (p: string) => demand(s, p).felt / PRODUCT_BY_ID[p].usual;
       const top = on.filter((p) => s.plan.includes(p)).sort((a, b) => felt(b) - felt(a))[0];
-      if (top && felt(top) > 1.02) { pr.text += ` ${PRODUCT_BY_ID[top].name} is the furthest above.`; pr.action = { label: 'Lower price', act: `fixprice:${top}` }; }
+      if (top && felt(top) > 1.02) { pr.text += ` ${PRODUCT_BY_ID[top].name} ${fit(top, 'is', 'are')} the furthest above.`; pr.action = { label: 'Lower price', act: `fixprice:${top}` }; }
       else pr.text += ' Your prices are fine now: every sale makes it better.';
     }
   }
@@ -95,7 +96,8 @@ export function tonightView(s: GameState, now: number): TonightView {
 
   // requests: three people or more asked
   const wish = REQUEST_ITEMS.filter((it) => it.pid && (s.requests[it.id] ?? 0) >= 3).sort((a, b) => s.requests[b.id] - s.requests[a.id]);
-  if (why.asked) rows.push({ id: 'asked', pts: why.asked, title: NAMES.asked, text: `${PRODUCT_BY_ID[wish.find((it) => s.shelves.includes(it.pid!) && okStock(s, it.pid!) > 0)!.pid!].name} is on the shelf.` });
+  const there = wish.find((it) => s.shelves.includes(it.pid!) && okStock(s, it.pid!) > 0)?.pid ?? '';
+  if (why.asked) rows.push({ id: 'asked', pts: why.asked, title: NAMES.asked, text: `${PRODUCT_BY_ID[there].name} ${fit(there, 'is', 'are')} on the shelf.` });
   else if (wish[0]) {
     const it = wish[0], st = requestState(s, it.id, now), act = st.action;
     rows.push({ id: 'asked', pts: 0, title: `Wanted: ${it.name}`, text: `${people(s.requests[it.id])} asked. On the shelf it brings a point. ${st.label}.`, ...(act ? { action: act.act === 'tab:orders' ? { label: act.label, act: `getmore:${it.pid}` } : act.act.startsWith('unpack') ? { ...act, label: 'Unpack', energy: g.find((x) => act.act === `unpack:${x.supplier}`)?.cost } : act } : {}) });
